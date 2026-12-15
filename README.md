@@ -16,10 +16,17 @@ Nos aparelhos dos jogadores não precisa instalar nada.
    - **Linux / Mac:** `./iniciar.sh` no terminal
 
 Na primeira vez ele instala o que precisa sozinho (leva um minutinho). Depois aparece no terminal o link do **painel do host**,
-o link para os jogadores e um **QR code**. Os celulares precisam estar no **mesmo Wi-Fi** do computador
-(ou use o link público da Cloudflare, quando ele funcionar).
+o link para os jogadores e um **QR code**.
 
-> No Windows, se aparecer o aviso do Firewall, clique em **Permitir acesso** (é o que deixa os celulares entrarem).
+**Os jogadores podem usar celular, tablet OU computador**, todos ao mesmo tempo na mesma fase:
+- 📱 **Celular/tablet:** aponta a câmera para o QR code (ou digita o link) e joga deitado, com botões na tela.
+- 💻 **Computador:** abre o link no navegador e joga com **A/D** (andar), **W ou espaço** (pular), **S** (descer da plataforma),
+  **clique** (laser na direção do mouse) e **botão direito ou Q** (habilidade).
+- O próprio computador do host também pode jogar: é só abrir `http://localhost:3000` numa outra aba.
+
+Os aparelhos precisam estar no **mesmo Wi-Fi** do computador do host (ou use o link público da Cloudflare, quando ele funcionar).
+
+> No Windows, se aparecer o aviso do Firewall, clique em **Permitir acesso** (é o que deixa os outros aparelhos entrarem).
 
 ## Comandos (para quem for mexer no código)
 
