@@ -2,4 +2,5 @@
 module.exports = [
   require('./moon-escape'),
   require('./fuel-boss'),
+  require('./space-trip'),
 ];

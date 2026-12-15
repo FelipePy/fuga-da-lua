@@ -69,6 +69,10 @@ Fomos sequestrados pelos piratas da lua e precisamos voltar para a Terra.
 - **Fase 2: O Tanque de Combustível** (plataforma + arena do chefão **Capitão Crateron**, que joga pedras,
   pula soltando ondas de choque e chama drones; derrotado, solta o galão de combustível; quem pegar vence)
 
+- **Fase 3: Viagem pelo Espaço** (o foguete é construído com o lixo reciclado; cada um pilota sua nave numa tela que anda
+  sozinha rumo à Terra, desviando ou destruindo meteoros, asteroides e lixo espacial; o lixo brilhante ainda dá pergunta)
+  Controles da nave: **WASD/setas** (ou o direcional do celular nas 4 direções), clique/⚡ atira, 🚀 Jato vira turbo.
+
 O host pode escolher **"Começar na fase"** e a **"Força do chefão"** nas regras.
 Plataforma em equipe com gravidade da lua, monstros lunares, bandeiras da Terra (checkpoints) e lixo espacial:
 encostou no lixo, responde uma pergunta de meio ambiente; acertou, o lixo vai para o foguete; errou, ele foge para outro lugar.
@@ -79,8 +83,7 @@ encostou no lixo, responde uma pergunta de meio ambiente; acertou, o lixo vai pa
 - **Vida:** cada coração perdido tira 1 da vida do grupo. Sem corações: 5 s fora e volta na bandeira. Vida do grupo zerada: todos voltam para a bandeira com vida cheia.
 - **Fim da fase:** quando alguém entra na cápsula de fuga, o time tem 30 s para entrar também.
 
-Próximas partes da história: construção do foguete com o lixo, fase da nave (meteoros, lixo espacial, asteroides),
-chefão final, pouso no CPTEC, caminho para casa em Cachoeira (com gravidade zero) e a reciclagem. O projeto está em
+Próximas partes da história: chefão final, pouso no CPTEC, caminho para casa em Cachoeira (com gravidade zero) e a reciclagem. O projeto está em
 `docs/superpowers/specs/2026-12-15-fuga-da-lua-design.md`.
 
 ## Onde mexer

@@ -18,6 +18,7 @@ const Game = (() => {
   let deadUntil = 0;
   let levelIdx = -1, levelLoading = false, pendingTeleport = null;
   let lastBossHp = null, bossFlashUntil = 0;
+  let snapAt = 0, scrollEst = 0; // fase da nave: a tela anda sozinha
   const cam = { x: 0, y: 0, scale: 1, w: 0, h: 0, dpr: 1 };
   const touchedTrash = new Map();
   const $ = (s) => document.querySelector(s);
@@ -40,8 +41,10 @@ const Game = (() => {
     requestAnimationFrame(loop);
   }
 
-  function prepareLevel(rows) {
-    const lv = Physics.parseLevel(rows);
+  function prepareLevel(data) {
+    const lv = Physics.parseLevel(data.rows);
+    lv.type = data.type || 'platform';
+    lv.speed = data.speed; lv.view = data.view; lv.length = data.length;
     const start = lv.marks.P[0];
     lv.checkpointsList = [{ x: start.x, ty: start.ty }, ...[...lv.marks.F].sort((a, b) => a.x - b.x).map((f) => ({ x: f.x, ty: f.ty }))];
     const E = lv.marks.E[0];
@@ -56,7 +59,9 @@ const Game = (() => {
     levelLoading = true;
     try {
       const data = await fetch(`/api/level?i=${i}`).then((r) => r.json());
-      level = prepareLevel(data.rows);
+      level = prepareLevel(data);
+      Object.assign(body, level.type === 'space' ? { w: 34, h: 18 } : { w: PW, h: PH });
+      scrollEst = 0;
       Render.init(level);
       levelIdx = i;
       smooth.clear();
@@ -98,6 +103,7 @@ const Game = (() => {
 
   function onWorld(s) {
     snap = s;
+    snapAt = performance.now() / 1000;
     if (s.g && s.g.lv !== levelIdx) loadLevel(s.g.lv);
     const now = performance.now() / 1000;
     if (s.bo) {
@@ -212,7 +218,8 @@ const Game = (() => {
 
     if (canAct) {
       if (inp.ability && abilityCd <= 0) useAbility();
-      if (body.y < level.pxH + 200) Physics.stepPlayer(level, body, inp, dt);
+      if (level.type === 'space') stepShip(inp, dt);
+      else if (body.y < level.pxH + 200) Physics.stepPlayer(level, body, inp, dt);
       if (inp.shoot && shootCd <= 0) { shoot(inp.shoot); shootCd = 0.3; }
       checkTrash(now);
       if (now - lastSend > 0.05) {
@@ -226,10 +233,27 @@ const Game = (() => {
     updateHud(now);
   }
 
+  // Nave: anda nas 4 direções e é levada pela tela, que anda sozinha
+  function stepShip(inp, dt) {
+    const sp = 270;
+    const ax = (inp.right ? 1 : 0) - (inp.left ? 1 : 0), ay = (inp.down4 ? 1 : 0) - (inp.up ? 1 : 0);
+    const k = Math.min(1, dt * 10);
+    body.vx += (ax * sp - body.vx) * k;
+    body.vy += (ay * sp - body.vy) * k;
+    body.x += (body.vx + level.speed) * dt;
+    body.y += body.vy * dt;
+    body.facing = 1;
+    body.x = Math.max(scrollEst, Math.min(scrollEst + level.view.w - body.w, body.x));
+    body.y = Math.max(0, Math.min(level.view.h - body.h, body.y));
+  }
+
   function useAbility() {
     const ab = me?.extra?.ability || 'jato';
     abilityCd = abilityMax;
-    if (ab === 'jato') {
+    if (ab === 'jato' && level.type === 'space') {
+      body.vx += 650; // turbo para frente
+      Render.addFx({ type: 'jato', x: body.x, y: body.y + body.h / 2 }, performance.now() / 1000);
+    } else if (ab === 'jato') {
       body.vy = -470;
       Render.addFx({ type: 'jato', x: body.x + PW / 2, y: body.y + PH }, performance.now() / 1000);
     }
@@ -237,8 +261,18 @@ const Game = (() => {
   }
 
   function shoot(how) {
-    const cx = body.x + PW / 2, cy = body.y + PH / 2 - 4;
+    const cx = body.x + body.w / 2, cy = body.y + body.h / 2 - (level.type === 'space' ? 0 : 4);
     let angle = body.facing > 0 ? 0 : Math.PI;
+    if (level.type === 'space' && !how.mouse) {
+      // Nave: atira para frente, mirando no obstáculo mais perto à frente
+      let best = null, bd = 650 ** 2;
+      for (const o of snap?.ob || []) {
+        const dx = o[0] - cx, dy = o[1] - cy, d = dx * dx + dy * dy * 3;
+        if (dx > 0 && d < bd) { bd = d; best = { dx, dy }; }
+      }
+      socket.emit('input', { type: 'shoot', angle: best ? Math.atan2(best.dy, best.dx) : 0 });
+      return;
+    }
     if (how.mouse) {
       angle = Math.atan2(cam.y + how.mouse.y / cam.scale - cy, cam.x + how.mouse.x / cam.scale - cx);
       body.facing = Math.cos(angle) >= 0 ? 1 : -1;
@@ -294,6 +328,7 @@ const Game = (() => {
     return {
       players, monsters, bolts: snap.b, rocks: snap.r, trash: snap.tr,
       boss, bossFlash: performance.now() / 1000 < bossFlashUntil, waves: snap.sw, fuel: snap.fu,
+      space: level.type === 'space', obstacles: snap.ob || [], progress: snap.prog || 0,
       checkpoint: snap.g?.cp || 0, exitOpen: snap.g?.exitLeft != null, meId: me?.id,
     };
   }
@@ -308,6 +343,16 @@ const Game = (() => {
   }
 
   function updateCamera(dt) {
+    if (level.type === 'space') {
+      // A tela anda sozinha: estima onde ela está entre uma mensagem e outra do servidor
+      const now = performance.now() / 1000;
+      const target = snap?.sc != null ? snap.sc + (snap.spd || level.speed) * Math.min(0.3, now - snapAt) : 0;
+      scrollEst = Math.abs(target - scrollEst) > 200 ? target : scrollEst + (target - scrollEst) * Math.min(1, dt * 10);
+      cam.scale = Math.min(cam.h / level.view.h, cam.w / level.view.w);
+      cam.x = scrollEst - (cam.w / cam.scale - level.view.w) / 2;
+      cam.y = -(cam.h / cam.scale - level.view.h) / 2;
+      return;
+    }
     const viewW = cam.w / cam.scale, viewH = cam.h / cam.scale;
     let tx, ty;
     if (ready) { tx = body.x + PW / 2 - viewW * 0.45 + body.facing * 40; ty = body.y - viewH * 0.55; }
@@ -335,7 +380,7 @@ const Game = (() => {
       setText('#hGroupTxt', `👥 ${g.hp}/${g.max}`);
       $('#hGroup').style.width = `${(100 * g.hp) / g.max}%`;
       setText('#hTrash', `♻️ ${g.trash}/${g.total}`);
-      setText('#hFlag', `🚩 ${g.cp}/${g.cps}`);
+      setText('#hFlag', g.prog != null ? `🌍 ${g.prog}%` : `🚩 ${g.cp}/${g.cps}`);
       $('#hExit').hidden = g.exitLeft == null;
       if (g.exitLeft != null) setText('#hExit', `🚀 Cápsula: ${g.exitLeft}s`);
       if (inPod) {

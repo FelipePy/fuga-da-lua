@@ -23,12 +23,13 @@ let snap = null;
 const cam = { x: 0, y: 0, scale: 1, w: 0, h: 0, dpr: 1 };
 const cv = $('#cv'), ctx = cv.getContext('2d');
 
-let levelIdx = -1, loading = false;
+let levelIdx = -1, loading = false, snapAt = 0;
 async function loadLevel(i) {
   if (loading || i === levelIdx) return;
   loading = true;
-  const { rows } = await fetch(`/api/level?i=${i}`).then((r) => r.json());
-  const lv = Physics.parseLevel(rows);
+  const data = await fetch(`/api/level?i=${i}`).then((r) => r.json());
+  const lv = Physics.parseLevel(data.rows);
+  lv.type = data.type || 'platform'; lv.speed = data.speed; lv.view = data.view;
   const start = lv.marks.P[0];
   lv.checkpointsList = [{ x: start.x, ty: start.ty }, ...[...lv.marks.F].sort((a, b) => a.x - b.x).map((f) => ({ x: f.x, ty: f.ty }))];
   const E = lv.marks.E[0];
@@ -43,6 +44,7 @@ loadLevel(0).then(() => requestAnimationFrame(loop));
 
 socket.on('world', (s) => {
   snap = s;
+  snapAt = performance.now() / 1000;
   if (s.g && s.g.lv !== levelIdx) loadLevel(s.g.lv);
   const now = performance.now() / 1000;
   const bo = s.bo, showBoss = !!bo && bo.st !== 'sleep' && bo.st !== 'dead';
@@ -63,7 +65,7 @@ socket.on('world', (s) => {
   if (g) {
     $('#hGroup').textContent = `👥 Vida do grupo ${g.hp}/${g.max}`;
     $('#hTrash').textContent = `♻️ Lixo ${g.trash}/${g.total}`;
-    $('#hFlag').textContent = `🚩 ${g.cp}/${g.cps}`;
+    $('#hFlag').textContent = g.prog != null ? `🌍 Distância percorrida ${g.prog}%` : `🚩 ${g.cp}/${g.cps}`;
     $('#hLevel').textContent = `🌕 Fase ${g.lv + 1}: ${g.level}`;
     $('#hExit').hidden = g.exitLeft == null;
     $('#hExit').textContent = `🚀 Cápsula decola em ${g.exitLeft}s`;
@@ -81,6 +83,17 @@ function loop() {
   const w = cv.clientWidth, h = cv.clientHeight;
   if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
 
+  if (level.type === 'space') {
+    Object.assign(cam, { w, h, dpr });
+    cam.scale = Math.min(h / level.view.h, w / level.view.w);
+    cam.x = snap.sc + (snap.spd || level.speed) * Math.min(0.3, now - snapAt) - (w / cam.scale - level.view.w) / 2;
+    cam.y = -(h / cam.scale - level.view.h) / 2;
+    Render.draw(ctx, cam, {
+      players: snap.pl, monsters: [], bolts: snap.b, rocks: [], trash: snap.tr, obstacles: snap.ob || [],
+      space: true, progress: snap.prog || 0, checkpoint: 0, meId: null,
+    }, now);
+    return;
+  }
   const alive = snap.pl.filter((p) => !p.off && !p.dd && !p.pod);
   if (snap.bo && snap.bo.st !== 'sleep' && snap.bo.st !== 'dead') alive.push({ x: snap.bo.x + 37, y: snap.bo.y + 21 });
   const list = alive.length ? alive : snap.pl;

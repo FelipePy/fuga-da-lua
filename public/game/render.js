@@ -23,7 +23,7 @@ const Render = (() => {
   function init(lv) {
     level = lv;
     chunks = [];
-    for (let cx = 0; cx < lv.pxW; cx += CHUNK) chunks.push(prerenderChunk(cx));
+    if (lv.type !== 'space') for (let cx = 0; cx < lv.pxW; cx += CHUNK) chunks.push(prerenderChunk(cx));
     stars = [];
     for (let i = 0; i < 260; i++) {
       stars.push({ x: hash(i, 1) * 2000, y: hash(i, 2) * 900, r: hash(i, 3) * 1.6 + 0.3, layer: i % 3, tw: hash(i, 4) * 6 });
@@ -280,6 +280,66 @@ const Render = (() => {
     g.fillStyle = '#fde047'; g.font = 'bold 12px sans-serif'; g.fillText('PEGUE!', x + 16, y - 8);
   }
 
+  // Nave de um jogador: foguete na cor do traje, com o astronauta na cabine
+  function ship(g, x, y, color, acc, t, o = {}) {
+    g.save();
+    if (o.alpha != null) g.globalAlpha = o.alpha;
+    const flick = 6 + Math.sin(t * 40 + x) * 3;
+    g.fillStyle = '#fb923c';
+    g.beginPath(); g.moveTo(x + 2, y + 5); g.lineTo(x - flick - 6, y + 9); g.lineTo(x + 2, y + 13); g.fill();
+    g.fillStyle = '#fde047';
+    g.beginPath(); g.moveTo(x + 2, y + 7); g.lineTo(x - flick, y + 9); g.lineTo(x + 2, y + 11); g.fill();
+    g.fillStyle = color;
+    g.beginPath(); g.moveTo(x + 6, y + 2); g.lineTo(x - 2, y - 5); g.lineTo(x + 12, y + 3); g.fill();
+    g.beginPath(); g.moveTo(x + 6, y + 16); g.lineTo(x - 2, y + 23); g.lineTo(x + 12, y + 15); g.fill();
+    g.fillStyle = '#f1f5f9';
+    g.beginPath(); g.moveTo(x + 2, y + 3); g.lineTo(x + 24, y + 2); g.quadraticCurveTo(x + 38, y + 9, x + 24, y + 16); g.lineTo(x + 2, y + 15); g.closePath(); g.fill();
+    g.fillStyle = color; g.fillRect(x + 6, y + 7, 14, 4);
+    g.fillStyle = 'rgba(56,189,248,.55)';
+    g.beginPath(); g.arc(x + 21, y + 5, 7, Math.PI, 0); g.fill();
+    g.fillStyle = '#f8fafc'; g.beginPath(); g.arc(x + 21, y + 4, 4.5, 0, 7); g.fill();
+    g.fillStyle = '#1e3a8a'; g.beginPath(); g.ellipse(x + 22.5, y + 4, 2.6, 2, 0, 0, 7); g.fill();
+    g.save(); g.translate(x + 21, y + 1); g.scale(0.45, 0.45); accessory(g, acc, 0, -2, color, t); g.restore();
+    g.restore();
+  }
+
+  function obstacle(g, o, t) {
+    const [x, y, r, k, rot, id] = o;
+    g.save();
+    g.translate(x, y);
+    if (k === 'meteoro') {
+      // meteoro em chamas (o rastro fica para trás, à direita)
+      const tail = g.createLinearGradient(0, 0, r * 4, 0);
+      tail.addColorStop(0, 'rgba(251,146,60,.85)'); tail.addColorStop(1, 'rgba(251,146,60,0)');
+      g.fillStyle = tail;
+      g.beginPath(); g.moveTo(0, -r * 0.8); g.lineTo(r * 4, 0); g.lineTo(0, r * 0.8); g.fill();
+      g.rotate(rot);
+      g.fillStyle = '#9a3412'; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill();
+      g.fillStyle = '#ea580c'; g.beginPath(); g.arc(-r * 0.25, -r * 0.25, r * 0.6, 0, 7); g.fill();
+      g.fillStyle = '#fde047'; g.beginPath(); g.arc(-r * 0.35, -r * 0.35, r * 0.22, 0, 7); g.fill();
+    } else if (k === 'asteroide') {
+      g.rotate(rot);
+      g.fillStyle = '#6b7280';
+      g.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * 6.283, rr = r * (0.8 + hash(id, i) * 0.3);
+        g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      g.closePath(); g.fill();
+      g.strokeStyle = '#4b5563'; g.lineWidth = 3; g.stroke();
+      g.fillStyle = 'rgba(0,0,0,.2)';
+      for (let i = 0; i < 3; i++) { g.beginPath(); g.arc((hash(i, id) - 0.5) * r, (hash(id + 3, i) - 0.5) * r, r * 0.18, 0, 7); g.fill(); }
+    } else {
+      // lixo espacial perigoso: pedaço de satélite girando, com contorno vermelho
+      g.rotate(rot);
+      g.fillStyle = '#94a3b8'; g.fillRect(-r * 0.5, -r * 0.4, r, r * 0.8);
+      g.fillStyle = '#1d4ed8'; g.fillRect(-r * 1.3, -r * 0.25, r * 0.75, r * 0.5); g.fillRect(r * 0.55, -r * 0.25, r * 0.75, r * 0.5);
+      g.strokeStyle = 'rgba(239,68,68,.8)'; g.lineWidth = 2; g.strokeRect(-r * 0.5, -r * 0.4, r, r * 0.8);
+      g.fillStyle = Math.sin(t * 8 + id) > 0 ? '#ef4444' : '#7f1d1d'; g.beginPath(); g.arc(0, 0, 3, 0, 7); g.fill();
+    }
+    g.restore();
+  }
+
   function flag(g, cp, active, t) {
     const x = cp.x + 10, y = (cp.ty + 1) * TILE;
     g.fillStyle = '#e2e8f0';
@@ -368,7 +428,11 @@ const Render = (() => {
     }
     g.globalAlpha = 1;
     // A Terra lá longe (é para lá que vamos!)
-    const ex = cam.w * 0.82 - cam.x * 0.02, ey = cam.h * 0.2, er = Math.min(cam.w, cam.h) * 0.09;
+    // Na viagem pelo espaço a Terra vai ficando maior conforme a nave se aproxima
+    const grow = scene.space ? 1 + (scene.progress || 0) * 3.2 : 1;
+    const ex = scene.space ? cam.w * 0.86 : cam.w * 0.82 - cam.x * 0.02;
+    const ey = scene.space ? cam.h * 0.5 : cam.h * 0.2;
+    const er = Math.min(cam.w, cam.h) * 0.09 * grow;
     const earth = g.createRadialGradient(ex - er * 0.3, ey - er * 0.3, er * 0.2, ex, ey, er);
     earth.addColorStop(0, '#60a5fa'); earth.addColorStop(1, '#1d4ed8');
     g.fillStyle = earth; g.beginPath(); g.arc(ex, ey, er, 0, 7); g.fill();
@@ -415,11 +479,14 @@ const Render = (() => {
       g.fillStyle = '#6b7280'; g.beginPath(); g.arc(r[0] - 2, r[1] - 1, 2, 0, 7); g.fill();
     }
 
+    for (const o of scene.obstacles || []) obstacle(g, o, now);
+
     for (const p of scene.players) {
       if (p.pod || p.dd) continue;
       if (p.iv && Math.floor(now * 12) % 2) continue; // piscando depois de levar dano
-      astronaut(g, p.x, p.y, p.c || '#f97316', p.acc, p.f || 1, Math.abs(p.vx) > 10, now, { alpha: p.off ? 0.4 : 1 });
-      if (p.sh) { g.strokeStyle = 'rgba(34,211,238,.8)'; g.lineWidth = 2.5; g.beginPath(); g.arc(p.x + 11, p.y + 15, 22, 0, 7); g.stroke(); }
+      if (scene.space) ship(g, p.x, p.y, p.c || '#f97316', p.acc, now, { alpha: p.off ? 0.4 : 1 });
+      else astronaut(g, p.x, p.y, p.c || '#f97316', p.acc, p.f || 1, Math.abs(p.vx) > 10, now, { alpha: p.off ? 0.4 : 1 });
+      if (p.sh) { g.strokeStyle = 'rgba(34,211,238,.8)'; g.lineWidth = 2.5; g.beginPath(); g.arc(p.x + (scene.space ? 17 : 11), p.y + (scene.space ? 9 : 15), scene.space ? 28 : 22, 0, 7); g.stroke(); }
       g.textAlign = 'center';
       if (p.q) { g.font = '18px sans-serif'; g.fillText('❓', p.x + 11, p.y - 14); }
       if (p.id !== scene.meId) {

@@ -55,7 +55,7 @@ app.get('/api/avatars', (req, res) => res.json(AVATARS));
 app.get('/api/skins', (req, res) => res.json(game.SKINS || null));
 app.get('/api/level', (req, res) => {
   const lv = game.LEVELS[Number(req.query.i) || 0] || game.LEVELS[0];
-  res.json({ rows: lv.rows, title: lv.title });
+  res.json({ rows: lv.rows, title: lv.title, type: lv.type || 'platform', length: lv.length, speed: lv.speed, view: lv.view });
 });
 app.use('/shared', express.static(path.join(__dirname, '..', 'shared')));
 

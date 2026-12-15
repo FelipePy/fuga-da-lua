@@ -9,6 +9,7 @@ const Input = (() => {
   let shootHeld = false;
   let mousePos = null;
   let touchMode = matchMedia('(pointer: coarse)').matches;
+  const pad4 = { up: false, down: false }; // direcional do celular: cima/baixo (usado na nave)
   const listeners = [];
 
   const KEYS = {
@@ -69,12 +70,17 @@ const Input = (() => {
       const pointers = new Map();
       const update = () => {
         held.left = held.right = false;
+        pad4.up = pad4.down = false;
         const r = pad.getBoundingClientRect();
-        for (const x of pointers.values()) { if (x < r.left + r.width / 2) held.left = true; else held.right = true; }
+        for (const [x, y] of pointers.values()) {
+          const dx = (x - (r.left + r.width / 2)) / (r.width / 2), dy = (y - (r.top + r.height / 2)) / (r.height / 2);
+          if (dx < -0.25) held.left = true; else if (dx > 0.25) held.right = true;
+          if (dy < -0.45) pad4.up = true; else if (dy > 0.45) pad4.down = true;
+        }
         pad.dataset.dir = held.left ? 'left' : held.right ? 'right' : '';
       };
-      pad.addEventListener('pointerdown', (e) => { e.preventDefault(); pad.setPointerCapture?.(e.pointerId); pointers.set(e.pointerId, e.clientX); update(); });
-      pad.addEventListener('pointermove', (e) => { if (pointers.has(e.pointerId)) { pointers.set(e.pointerId, e.clientX); update(); } });
+      pad.addEventListener('pointerdown', (e) => { e.preventDefault(); pad.setPointerCapture?.(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); update(); });
+      pad.addEventListener('pointermove', (e) => { if (pointers.has(e.pointerId)) { pointers.set(e.pointerId, [e.clientX, e.clientY]); update(); } });
       const up = (e) => { pointers.delete(e.pointerId); update(); };
       pad.addEventListener('pointerup', up);
       pad.addEventListener('pointercancel', up);
@@ -88,6 +94,8 @@ const Input = (() => {
   function frame() {
     const f = {
       ...held,
+      up: held.jump || pad4.up,
+      down4: held.down || pad4.down,
       jumpPressed: jumpQueued,
       ability: abilityQueued,
       shoot: shootHeld ? (shootHeld === 'mouse' ? { mouse: mousePos } : { auto: true }) : null,
