@@ -63,7 +63,13 @@ Os jogadores que caem (celular apaga a tela, Wi-Fi oscila) **voltam automaticame
 
 ## O jogo: Fuga da Lua 🌕
 
-Fomos sequestrados pelos piratas da lua e precisamos voltar para a Terra. **Fase 1 (pronta): Fuga do Navio Pirata Lunar.**
+Fomos sequestrados pelos piratas da lua e precisamos voltar para a Terra.
+
+- **Fase 1: Fuga do Navio Pirata Lunar** (plataforma, termina na cápsula de fuga)
+- **Fase 2: O Tanque de Combustível** (plataforma + arena do chefão **Capitão Crateron**, que joga pedras,
+  pula soltando ondas de choque e chama drones; derrotado, solta o galão de combustível; quem pegar vence)
+
+O host pode escolher **"Começar na fase"** e a **"Força do chefão"** nas regras.
 Plataforma em equipe com gravidade da lua, monstros lunares, bandeiras da Terra (checkpoints) e lixo espacial:
 encostou no lixo, responde uma pergunta de meio ambiente; acertou, o lixo vai para o foguete; errou, ele foge para outro lugar.
 
@@ -73,7 +79,7 @@ encostou no lixo, responde uma pergunta de meio ambiente; acertou, o lixo vai pa
 - **Vida:** cada coração perdido tira 1 da vida do grupo. Sem corações: 5 s fora e volta na bandeira. Vida do grupo zerada: todos voltam para a bandeira com vida cheia.
 - **Fim da fase:** quando alguém entra na cápsula de fuga, o time tem 30 s para entrar também.
 
-Próximas partes da história: chefão do combustível, construção do foguete com o lixo, fase da nave (meteoros, lixo espacial, asteroides),
+Próximas partes da história: construção do foguete com o lixo, fase da nave (meteoros, lixo espacial, asteroides),
 chefão final, pouso no CPTEC, caminho para casa em Cachoeira (com gravidade zero) e a reciclagem. O projeto está em
 `docs/superpowers/specs/2026-12-15-fuga-da-lua-design.md`.
 

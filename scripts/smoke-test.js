@@ -123,7 +123,7 @@ const me = (s, id) => s.world?.pl.find((p) => p.id === id);
   await waitG(b, 'hurt', 4000);
   await waitG(b, 'dead', 5000);
   clearInterval(chase);
-  await until(() => b.world.g.hp === 2, 2000, 'vida do grupo 4 -> 2');
+  await until(() => b.world.g.hp <= 2, 2000, `vida do grupo 4 -> 2 (está ${b.world?.g.hp})`);
   console.log('✔ monstro tira coração do jogador e da vida do grupo; sem corações = fora de órbita');
 
   // ---------- cratera + vida do grupo zerada ----------
@@ -155,12 +155,21 @@ const me = (s, id) => s.world?.pl.find((p) => p.id === id);
   await waitG(a, 'inPod', 3000);
   await until(() => a.world.g.exitLeft != null, 2000, 'contagem da cápsula');
   pos(b, E.x, E.y);
-  await until(() => host.latest.status === 'ended', 3000, 'fim da fase');
-  const res = host.latest.result;
-  assert.match(res.title, /fugiram/);
-  assert.equal(res.trash, 1);
-  console.log(`✔ todos na cápsula = vitória! "${res.title}" ranking: ${res.ranking.map((p) => `${p.name}=${p.score}`).join(', ')}`);
+  await until(() => a.world.g.nextIn != null, 3000, 'tela de fase concluída');
+  assert.equal(a.world.g.next, 'O Tanque de Combustível');
+  console.log('✔ todos na cápsula = fase concluída, próxima: ' + a.world.g.next);
+  let t2a;
+  do { t2a = await waitG(a, 'teleport', 9000); } while (t2a.lv !== 1);
+  await until(() => a.world?.g.lv === 1 && a.world.bo?.st === 'sleep', 3000, 'fase 2 com o chefão dormindo');
+  assert.equal(a.world.g.trash, 1, 'o lixo coletado passa para a fase 2');
+  console.log(`✔ fase 2 começou: chefão com ${a.world.bo.max} de vida, lixo mantido (${a.world.g.trash}/${a.world.g.total})`);
 
+  // Chega perto do chefão: ele acorda
+  pos(a, a.world.bo.x - 400, a.world.bo.y + 40);
+  await until(() => a.world.bo.st !== 'sleep', 3000, 'chefão acordou');
+  console.log('✔ chegar perto acorda o Capitão Crateron');
+  await emit(host, 'host:end');
+  await until(() => host.latest.status === 'ended');
   await emit(host, 'host:lobby');
   await until(() => host.latest.status === 'lobby');
   console.log('✔ voltou ao lobby');

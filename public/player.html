@@ -60,12 +60,14 @@
   <section id="vGame" hidden>
     <canvas id="cv"></canvas>
     <div class="hud">
+      <div class="hud-box" title="Fase">🌕 <span id="hLevel">1</span></div>
       <div class="hud-box" id="hHearts"></div>
       <div class="hud-box gbar" title="Vida do grupo"><div class="gfill" id="hGroup"></div><span id="hGroupTxt"></span></div>
       <div class="hud-box" id="hTrash">♻️ 0</div>
       <div class="hud-box" id="hFlag">🚩 0</div>
       <div class="hud-box warn" id="hExit" hidden></div>
     </div>
+    <div class="boss-bar" id="bossBar" hidden><span>☠️ Capitão Crateron</span><div class="boss-track"><div class="boss-fill" id="bossFill"></div></div></div>
     <div class="feed" id="feed"></div>
     <div class="hurt-flash" id="hurtFlash"></div>
 
@@ -92,6 +94,7 @@
         <p class="qfb" id="qFeedback"></p>
       </div>
     </div>
+    <div class="ov" id="oPhase" hidden><div><h1>🎉 Fase concluída!</h1><p id="phaseTxt"></p></div></div>
     <div class="ov" id="oRotate" hidden><div><h1>📱↻</h1><p>Gire o celular para jogar deitado.</p></div></div>
   </section>
 

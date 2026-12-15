@@ -200,6 +200,86 @@ const Render = (() => {
     g.restore();
   }
 
+  // Capitão Crateron: pirata lunar pilotando um robô-caranguejo gigante
+  function boss(g, b, t, hitFlash) {
+    const x = b.x, y = b.y, f = b.f || -1;
+    const angry = b.en, st = b.st;
+    const bob = st === 'sleep' ? Math.sin(t * 1.5) * 1.5 : Math.sin(t * 6) * 2;
+    const crouch = st === 'crouch' ? 8 : 0;
+    g.save();
+    // pernas
+    g.strokeStyle = '#475569'; g.lineWidth = 6; g.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      for (const s of [-1, 1]) {
+        const lx = x + 48 + s * (18 + i * 10);
+        const kneeY = y + 50 + crouch + Math.sin(t * 8 + i + (s > 0 ? 1 : 0)) * (st === 'walk' ? 4 : 0);
+        g.beginPath(); g.moveTo(lx, y + 44 + crouch); g.lineTo(lx + s * 14, kneeY); g.lineTo(lx + s * 18, y + 72); g.stroke();
+      }
+    }
+    // casco
+    const shell = g.createLinearGradient(0, y + 20, 0, y + 60);
+    shell.addColorStop(0, angry ? '#b91c1c' : '#6d28d9'); shell.addColorStop(1, angry ? '#7f1d1d' : '#3b0764');
+    g.fillStyle = shell;
+    g.beginPath(); g.ellipse(x + 48, y + 44 + crouch + bob, 46, 20, 0, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.18)';
+    for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(x + 22 + i * 17, y + 40 + crouch + bob, 3, 0, 7); g.fill(); }
+    // garras (sobem quando vai jogar pedras)
+    const up = st === 'windup' ? -22 : 0;
+    for (const s of [-1, 1]) {
+      const cx = x + 48 + s * 50, cy = y + 40 + up + crouch + bob;
+      g.fillStyle = angry ? '#dc2626' : '#7c3aed';
+      g.beginPath(); g.ellipse(cx, cy, 13, 9, s * 0.4, 0, 7); g.fill();
+      g.fillStyle = '#fbbf24';
+      g.beginPath(); g.moveTo(cx + s * 8, cy - 4); g.lineTo(cx + s * 22, cy - 10); g.lineTo(cx + s * 12, cy + 2); g.fill();
+      g.beginPath(); g.moveTo(cx + s * 8, cy + 4); g.lineTo(cx + s * 22, cy + 10); g.lineTo(cx + s * 12, cy - 1); g.fill();
+    }
+    // cabine de vidro com o capitão
+    const hx = x + 48, hy = y + 20 + crouch + bob;
+    g.fillStyle = 'rgba(186,230,253,.35)';
+    g.beginPath(); g.arc(hx, hy + 4, 20, Math.PI, 0); g.fill();
+    g.fillStyle = '#a5b4c8';
+    g.beginPath(); g.arc(hx, hy + 2, 11, 0, 7); g.fill();
+    g.fillStyle = '#111'; g.fillRect(hx - 10, hy - 1, 20, 2);
+    g.beginPath(); g.arc(hx + f * 4, hy + 1, 3.5, 0, 7); g.fill();
+    g.fillStyle = angry ? '#ef4444' : '#fff';
+    g.beginPath(); g.arc(hx - f * 4, hy + 1, 3, 0, 7); g.fill();
+    if (st === 'sleep') { g.fillStyle = '#e2e8f0'; g.font = 'bold 14px sans-serif'; g.textAlign = 'center'; g.fillText('z z Z', hx + 26, hy - 26 - Math.sin(t * 2) * 4); }
+    // chapéu de capitão
+    g.fillStyle = '#18181b';
+    g.beginPath(); g.moveTo(hx - 18, hy - 6); g.quadraticCurveTo(hx, hy - 30, hx + 18, hy - 6); g.quadraticCurveTo(hx, hy - 12, hx - 18, hy - 6); g.fill();
+    g.fillStyle = '#facc15'; g.fillRect(hx - 14, hy - 9, 28, 2);
+    g.fillStyle = '#f8fafc'; g.font = '10px sans-serif'; g.textAlign = 'center'; g.fillText('☠', hx, hy - 12);
+    if (b.fz) {
+      g.fillStyle = 'rgba(186,230,253,.5)'; roundRect(g, x - 6, y - 6, 108, 84, 10); g.fill();
+      g.strokeStyle = '#e0f2fe'; g.lineWidth = 2; g.stroke();
+    }
+    if (hitFlash) { g.globalAlpha = 0.5; g.fillStyle = '#fff'; g.beginPath(); g.ellipse(x + 48, y + 40, 52, 34, 0, 0, 7); g.fill(); }
+    g.restore();
+  }
+
+  function tank(g, k, t) {
+    const x = k.x - 8, base = (k.ty + 1) * TILE;
+    g.fillStyle = '#334155'; g.fillRect(x - 4, base - 8, 56, 8);
+    g.fillStyle = '#e2e8f0';
+    roundRect(g, x, base - 92, 48, 86, 14); g.fill();
+    g.fillStyle = '#f97316'; g.fillRect(x, base - 60, 48, 14);
+    g.fillStyle = '#0f172a'; g.font = 'bold 11px sans-serif'; g.textAlign = 'center'; g.fillText('FUEL', x + 24, base - 49);
+    g.fillStyle = '#94a3b8'; g.fillRect(x + 18, base - 100, 12, 10);
+    g.fillStyle = 'rgba(250,204,21,.8)'; g.font = '20px sans-serif';
+    g.globalAlpha = 0.5 + Math.sin(t * 3) * 0.3; g.fillText('⛽', x + 24, base - 108); g.globalAlpha = 1;
+  }
+
+  function fuel(g, f, t) {
+    const x = f[0], y = f[1] + Math.sin(t * 4) * 4;
+    g.fillStyle = 'rgba(250,204,21,.3)';
+    g.beginPath(); g.arc(x + 16, y + 20, 30 + Math.sin(t * 6) * 4, 0, 7); g.fill();
+    g.fillStyle = '#ef4444'; roundRect(g, x + 2, y + 6, 28, 34, 5); g.fill();
+    g.fillStyle = '#fca5a5'; g.fillRect(x + 6, y + 12, 20, 4);
+    g.fillStyle = '#1f2937'; g.fillRect(x + 20, y, 8, 8);
+    g.fillStyle = '#fff'; g.font = 'bold 9px sans-serif'; g.textAlign = 'center'; g.fillText('⛽', x + 16, y + 30);
+    g.fillStyle = '#fde047'; g.font = 'bold 12px sans-serif'; g.fillText('PEGUE!', x + 16, y - 8);
+  }
+
   function flag(g, cp, active, t) {
     const x = cp.x + 10, y = (cp.ty + 1) * TILE;
     g.fillStyle = '#e2e8f0';
@@ -236,8 +316,9 @@ const Render = (() => {
 
   function addFx(e, now) {
     const p = { ...e, t0: now };
-    if (e.type === 'pop' || e.type === 'collect' || e.type === 'flag' || e.type === 'hurt' || e.type === 'jato') {
-      p.bits = Array.from({ length: e.type === 'hurt' ? 6 : 12 }, (_, i) => ({ a: (i / 12) * 6.28 + Math.random(), s: 40 + Math.random() * 90 }));
+    if (['pop', 'collect', 'flag', 'hurt', 'jato', 'boom'].includes(e.type)) {
+      const n = e.type === 'hurt' ? 6 : e.type === 'boom' ? 28 : 12;
+      p.bits = Array.from({ length: n }, (_, i) => ({ a: (i / n) * 6.28 + Math.random(), s: (e.type === 'boom' ? 90 : 40) + Math.random() * 90 }));
     }
     particles.push(p);
   }
@@ -253,7 +334,7 @@ const Render = (() => {
         g.lineWidth = 4;
         g.beginPath(); g.arc(p.x, p.y, (p.r || 150) * Math.min(1, k * 2.5), 0, 7); g.stroke();
       } else if (p.bits) {
-        const col = { pop: '#c084fc', collect: '#4ade80', flag: '#facc15', hurt: '#f87171', jato: '#fb923c' }[p.type];
+        const col = { pop: '#c084fc', collect: '#4ade80', flag: '#facc15', hurt: '#f87171', jato: '#fb923c', boom: '#fb923c' }[p.type];
         g.fillStyle = col;
         for (const b of p.bits) g.fillRect(p.x + Math.cos(b.a) * b.s * k - 2, p.y + Math.sin(b.a) * b.s * k - 2 + 30 * k * k, 4, 4);
         if (p.type === 'collect') { g.fillStyle = '#4ade80'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.fillText('+1 ♻️', p.x, p.y - 20 - k * 30); }
@@ -304,6 +385,7 @@ const Render = (() => {
 
     level.checkpointsList?.forEach((cp, i) => i > 0 && flag(g, cp, i <= scene.checkpoint, now));
     if (level.exit) pod(g, level.exit, now, scene.exitOpen);
+    if (level.tank) tank(g, level.tank, now);
 
     g.font = '24px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const t of scene.trash) {
@@ -318,6 +400,15 @@ const Render = (() => {
     g.textBaseline = 'alphabetic';
 
     for (const m of scene.monsters) monster(g, m, now);
+    if (scene.boss && scene.boss.st !== 'dead') boss(g, scene.boss, now, scene.bossFlash);
+    for (const v of scene.waves || []) {
+      const [x, y, dir] = v;
+      g.fillStyle = 'rgba(251,146,60,.85)';
+      g.beginPath(); g.moveTo(x, y + 26); g.quadraticCurveTo(x + 15 + dir * 10, y - 6, x + 30, y + 26); g.fill();
+      g.fillStyle = 'rgba(254,215,170,.9)';
+      g.beginPath(); g.moveTo(x + 6, y + 26); g.quadraticCurveTo(x + 15 + dir * 8, y + 6, x + 24, y + 26); g.fill();
+    }
+    if (scene.fuel) fuel(g, scene.fuel, now);
 
     for (const r of scene.rocks) {
       g.fillStyle = '#9ca3af'; g.beginPath(); g.arc(r[0], r[1], 6, 0, 7); g.fill();

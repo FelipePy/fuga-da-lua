@@ -16,6 +16,8 @@ const Game = (() => {
   let ready = false, dead = false, answering = false, inPod = false;
   let lastSend = 0, lastSpawnReq = 0, shootCd = 0, abilityCd = 0, abilityMax = 1;
   let deadUntil = 0;
+  let levelIdx = -1, levelLoading = false, pendingTeleport = null;
+  let lastBossHp = null, bossFlashUntil = 0;
   const cam = { x: 0, y: 0, scale: 1, w: 0, h: 0, dpr: 1 };
   const touchedTrash = new Map();
   const $ = (s) => document.querySelector(s);
@@ -24,10 +26,8 @@ const Game = (() => {
     socket = sock;
     canvas = $('#cv');
     ctx = canvas.getContext('2d');
-    const [lv, sk] = await Promise.all([fetch('/api/level').then((r) => r.json()), fetch('/api/skins').then((r) => r.json())]);
-    skins = sk;
-    level = prepareLevel(lv.rows);
-    Render.init(level);
+    skins = await fetch('/api/skins').then((r) => r.json());
+    await loadLevel(0);
     if (me) setMe(me);
     Input.attach(canvas, $('#touch'));
     const applyTouch = () => document.body.classList.toggle('touch-mode', Input.touchMode);
@@ -45,8 +45,30 @@ const Game = (() => {
     const start = lv.marks.P[0];
     lv.checkpointsList = [{ x: start.x, ty: start.ty }, ...[...lv.marks.F].sort((a, b) => a.x - b.x).map((f) => ({ x: f.x, ty: f.ty }))];
     const E = lv.marks.E[0];
-    lv.exit = { x: E.x - 16, y: E.y - 64, w: 64, h: 96 };
+    lv.exit = E ? { x: E.x - 16, y: E.y - 64, w: 64, h: 96 } : null;
+    lv.tank = lv.marks.K[0] || null;
     return lv;
+  }
+
+  // Troca o mapa (quando o servidor muda de fase)
+  async function loadLevel(i) {
+    if (levelLoading || i === levelIdx) return;
+    levelLoading = true;
+    try {
+      const data = await fetch(`/api/level?i=${i}`).then((r) => r.json());
+      level = prepareLevel(data.rows);
+      Render.init(level);
+      levelIdx = i;
+      smooth.clear();
+      lastBossHp = null;
+    } finally { levelLoading = false; }
+    if (pendingTeleport && pendingTeleport.lv === levelIdx) { applyTeleport(pendingTeleport); pendingTeleport = null; }
+  }
+
+  function applyTeleport(m) {
+    Object.assign(body, { x: m.x, y: m.y, vx: 0, vy: 0 });
+    ready = true; dead = false; inPod = false;
+    render();
   }
 
   function setMe(info) {
@@ -76,7 +98,12 @@ const Game = (() => {
 
   function onWorld(s) {
     snap = s;
+    if (s.g && s.g.lv !== levelIdx) loadLevel(s.g.lv);
     const now = performance.now() / 1000;
+    if (s.bo) {
+      if (lastBossHp != null && s.bo.hp < lastBossHp) bossFlashUntil = now + 0.08;
+      lastBossHp = s.bo.hp;
+    }
     for (const e of s.fx || []) {
       Render.addFx(e, now);
       if (e.text) feed(e.text);
@@ -86,9 +113,8 @@ const Game = (() => {
   function onPrivate(m) {
     switch (m.type) {
       case 'teleport':
-        Object.assign(body, { x: m.x, y: m.y, vx: 0, vy: 0 });
-        ready = true; dead = false;
-        render();
+        if (m.lv != null && m.lv !== levelIdx) { pendingTeleport = m; ready = false; loadLevel(m.lv); }
+        else applyTeleport(m);
         break;
       case 'hurt':
         body.vx = (m.dir || -body.facing) * 230;
@@ -166,14 +192,15 @@ const Game = (() => {
   let last = performance.now() / 1000;
   function loop() {
     requestAnimationFrame(loop);
-    if (document.querySelector('#vGame').hidden) return;
+    if (document.querySelector('#vGame').hidden || !level) return;
     const now = performance.now() / 1000;
     const dt = Math.min(0.05, now - last);
     last = now;
     resize();
 
     const inp = Input.frame();
-    const canAct = status === 'playing' && ready && !dead && !answering && !inPod;
+    const levelOk = !levelLoading && (!snap?.g || snap.g.lv === levelIdx);
+    const canAct = status === 'playing' && ready && levelOk && !dead && !answering && !inPod && snap?.g?.nextIn == null;
 
     if (status === 'playing' && !ready && now - lastSpawnReq > 1.5) {
       lastSpawnReq = now;
@@ -261,8 +288,12 @@ const Game = (() => {
       return { ...p, x: s.x, y: s.y };
     }).filter((p) => !p.hide);
     const monsters = snap.m.map((m) => { const s = smoothed('m' + m.id, m.x, m.y, dt); return { ...m, x: s.x, y: s.y }; });
+    let boss = null;
+    if (snap.bo) { const s = smoothed('boss', snap.bo.x, snap.bo.y, dt); boss = { ...snap.bo, x: s.x, y: s.y }; }
+    if (snap.g && snap.g.lv !== levelIdx) return { players: [], monsters: [], bolts: [], rocks: [], trash: [], checkpoint: 0, meId: me?.id };
     return {
       players, monsters, bolts: snap.b, rocks: snap.r, trash: snap.tr,
+      boss, bossFlash: performance.now() / 1000 < bossFlashUntil, waves: snap.sw, fuel: snap.fu,
       checkpoint: snap.g?.cp || 0, exitOpen: snap.g?.exitLeft != null, meId: me?.id,
     };
   }
@@ -316,6 +347,17 @@ const Game = (() => {
     $('#cdShade').style.height = `${k * 100}%`;
     $('#pcAbility').classList.toggle('cooling', abilityCd > 0);
     setText('#pcAbTxt', abilityCd > 0 ? `${Math.ceil(abilityCd)}s` : '(Q / botão direito)');
+    const bo = snap?.bo;
+    const showBoss = !!bo && bo.st !== 'sleep' && bo.st !== 'dead';
+    $('#bossBar').hidden = !showBoss;
+    if (showBoss) {
+      $('#bossFill').style.width = `${(100 * bo.hp) / bo.max}%`;
+      $('#bossBar').classList.toggle('angry', !!bo.en);
+    }
+    const phaseOn = g?.nextIn != null && status === 'playing';
+    $('#oPhase').hidden = !phaseOn;
+    if (phaseOn) setText('#phaseTxt', `Próxima fase: ${g.next} · começa em ${g.nextIn}s`);
+    if (g) setText('#hLevel', `${g.lv + 1}/${g.lvs}`);
     if (dead) setText('#deadSec', String(Math.max(0, Math.ceil((deadUntil - performance.now()) / 1000))));
     $('#oRotate').hidden = !(Input.touchMode && innerHeight > innerWidth);
   }

@@ -98,3 +98,14 @@ body.touch-mode .pc-ability { display: none; }
   .pills button[aria-pressed="true"], .abilities button[aria-pressed="true"] { background: #2e3270; color: #fff; }
   .qopts button { background: #33386a; color: #fff; }
 }
+
+/* Barra de vida do chefão */
+.boss-bar {
+  position: absolute; left: 50%; transform: translateX(-50%); top: max(40px, calc(env(safe-area-inset-top) + 34px));
+  width: min(520px, 60vw); z-index: 5; pointer-events: none; text-align: center; color: #fff; font-weight: 800;
+  font-size: clamp(.75rem, 2.4vh, 1rem); text-shadow: 0 2px 0 rgba(0,0,0,.6);
+}
+.boss-track { height: clamp(10px, 2.6vh, 16px); background: rgba(5, 6, 26, .7); border: 2px solid rgba(255,255,255,.5); border-radius: 999px; overflow: hidden; margin-top: 2px; }
+.boss-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #7c3aed, #c084fc); transition: width .15s; }
+.boss-bar.angry .boss-fill { background: linear-gradient(90deg, #b91c1c, #f87171); }
+body .feed { top: 84px; }

@@ -26,7 +26,7 @@
     const h = rows.length;
     const w = Math.max(...rows.map((r) => r.length));
     const grid = rows.map((r) => r.padEnd(w, ' ').split(''));
-    const marks = { P: [], F: [], T: [], c: [], d: [], p: [], E: [] };
+    const marks = { P: [], F: [], T: [], c: [], d: [], p: [], E: [], B: [], K: [] };
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const ch = grid[y][x];

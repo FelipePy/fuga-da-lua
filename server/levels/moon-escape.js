@@ -117,6 +117,7 @@ function build() {
 module.exports = {
   id: 'moon-escape',
   title: 'Fuga do Navio Pirata Lunar',
+  goal: 'exit',
   rows: build(),
   chunks,
   CHUNK_W,

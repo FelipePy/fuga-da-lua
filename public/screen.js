@@ -23,19 +23,33 @@ let snap = null;
 const cam = { x: 0, y: 0, scale: 1, w: 0, h: 0, dpr: 1 };
 const cv = $('#cv'), ctx = cv.getContext('2d');
 
-fetch('/api/level').then((r) => r.json()).then(({ rows }) => {
-  level = Physics.parseLevel(rows);
-  const start = level.marks.P[0];
-  level.checkpointsList = [{ x: start.x, ty: start.ty }, ...[...level.marks.F].sort((a, b) => a.x - b.x).map((f) => ({ x: f.x, ty: f.ty }))];
-  const E = level.marks.E[0];
-  level.exit = { x: E.x - 16, y: E.y - 64, w: 64, h: 96 };
+let levelIdx = -1, loading = false;
+async function loadLevel(i) {
+  if (loading || i === levelIdx) return;
+  loading = true;
+  const { rows } = await fetch(`/api/level?i=${i}`).then((r) => r.json());
+  const lv = Physics.parseLevel(rows);
+  const start = lv.marks.P[0];
+  lv.checkpointsList = [{ x: start.x, ty: start.ty }, ...[...lv.marks.F].sort((a, b) => a.x - b.x).map((f) => ({ x: f.x, ty: f.ty }))];
+  const E = lv.marks.E[0];
+  lv.exit = E ? { x: E.x - 16, y: E.y - 64, w: 64, h: 96 } : null;
+  lv.tank = lv.marks.K[0] || null;
+  level = lv;
   Render.init(level);
-  requestAnimationFrame(loop);
-});
+  levelIdx = i;
+  loading = false;
+}
+loadLevel(0).then(() => requestAnimationFrame(loop));
 
 socket.on('world', (s) => {
   snap = s;
+  if (s.g && s.g.lv !== levelIdx) loadLevel(s.g.lv);
   const now = performance.now() / 1000;
+  const bo = s.bo, showBoss = !!bo && bo.st !== 'sleep' && bo.st !== 'dead';
+  $('#bossBar').hidden = !showBoss;
+  if (showBoss) $('#bossFill').style.width = `${(100 * bo.hp) / bo.max}%`;
+  $('#phaseOv').hidden = s.g?.nextIn == null;
+  if (s.g?.nextIn != null) $('#phaseTxt').textContent = `Próxima fase: ${s.g.next} · começa em ${s.g.nextIn}s`;
   for (const e of s.fx || []) {
     Render.addFx(e, now);
     if (e.text) {
@@ -50,6 +64,7 @@ socket.on('world', (s) => {
     $('#hGroup').textContent = `👥 Vida do grupo ${g.hp}/${g.max}`;
     $('#hTrash').textContent = `♻️ Lixo ${g.trash}/${g.total}`;
     $('#hFlag').textContent = `🚩 ${g.cp}/${g.cps}`;
+    $('#hLevel').textContent = `🌕 Fase ${g.lv + 1}: ${g.level}`;
     $('#hExit').hidden = g.exitLeft == null;
     $('#hExit').textContent = `🚀 Cápsula decola em ${g.exitLeft}s`;
   }
@@ -59,7 +74,7 @@ socket.on('world', (s) => {
 let last = performance.now() / 1000;
 function loop() {
   requestAnimationFrame(loop);
-  if ($('#vPlaying').hidden || !snap) return;
+  if ($('#vPlaying').hidden || !snap || !level || snap.g?.lv !== levelIdx) return;
   const now = performance.now() / 1000, dt = Math.min(0.05, now - last);
   last = now;
   const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -67,6 +82,7 @@ function loop() {
   if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
 
   const alive = snap.pl.filter((p) => !p.off && !p.dd && !p.pod);
+  if (snap.bo && snap.bo.st !== 'sleep' && snap.bo.st !== 'dead') alive.push({ x: snap.bo.x + 37, y: snap.bo.y + 21 });
   const list = alive.length ? alive : snap.pl;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const p of list) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x + 22); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y + 30); }
@@ -86,6 +102,7 @@ function loop() {
 
   Render.draw(ctx, cam, {
     players: snap.pl, monsters: snap.m, bolts: snap.b, rocks: snap.r, trash: snap.tr,
+    boss: snap.bo, waves: snap.sw, fuel: snap.fu,
     checkpoint: snap.g?.cp || 0, exitOpen: snap.g?.exitLeft != null, meId: null,
   }, now);
 }

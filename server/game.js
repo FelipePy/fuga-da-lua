@@ -18,7 +18,7 @@
 // =====================================================================
 
 const Physics = require('../shared/physics');
-const LEVEL = require('./levels/moon-escape');
+const LEVELS = require('./levels');
 const QUESTIONS = require('./questions');
 
 const { TILE, overlap } = Physics;
@@ -49,51 +49,75 @@ const TRASH_KINDS = ['lata', 'garrafa', 'satelite', 'parafuso', 'caixa', 'saco']
 const SHOOT_CD = 0.3;
 const EXIT_WAIT = 30;
 
-const parsed = Physics.parseLevel(LEVEL.rows);
+// Chefão da fase 2: Capitão Crateron no robô-caranguejo lunar
+const BOSS = { w: 96, h: 72, baseHp: 40, wakeDist: 620 };
+const BOSS_LEVEL = {
+  facil: { hp: 0.7, speed: 0.8, pause: 1.4 },
+  normal: { hp: 1, speed: 1, pause: 1 },
+  dificil: { hp: 1.5, speed: 1.25, pause: 0.75 },
+};
+const PHASE_BREAK = 6; // segundos da tela "Fase concluída!"
+
+const parsedLevels = LEVELS.map((l) => Physics.parseLevel(l.rows));
+const parsed = parsedLevels[0];
 const rnd = (list) => list[Math.floor(Math.random() * list.length)];
 const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 const center = (o, w, h) => ({ x: o.x + w / 2, y: o.y + h / 2 });
 
 // ------------------------------------------------------------------
 
-function createWorld(room) {
-  const level = parsed;
+function makeMonster(w, k, x, y) {
+  const def = MONSTERS[k];
+  return {
+    id: w.nextId++, k, w: def.w, h: def.h, hp: def.hp, alive: true,
+    x: x + (TILE - def.w) / 2, y: y + TILE - def.h, vx: 0, vy: 0,
+    homeX: x, homeY: y, dir: Math.random() < 0.5 ? -1 : 1, phase: Math.random() * 6,
+    speed: def.speed * w.ml.speed, frozenUntil: 0, throwAt: 1 + Math.random() * w.ml.throwEvery,
+  };
+}
+
+// carry = o que passa de uma fase para a outra (lixo coletado, perguntas já usadas)
+function createWorld(room, levelIndex = 0, carry = null) {
+  const level = parsedLevels[levelIndex];
+  const def = LEVELS[levelIndex];
   const m = level.marks;
   const start = m.P[0];
   const flags = [...m.F].sort((a, b) => a.x - b.x);
   const R = room.rules;
-  const ml = MONSTER_LEVEL[R.monsterLevel] || MONSTER_LEVEL.normal;
-  let nextId = 1;
-
-  const monsters = [];
-  for (const k of ['c', 'd', 'p']) {
-    for (const s of m[k]) {
-      const def = MONSTERS[k];
-      monsters.push({
-        id: nextId++, k, w: def.w, h: def.h, hp: def.hp, alive: true,
-        x: s.x + (TILE - def.w) / 2, y: s.y + TILE - def.h, vx: 0, vy: 0,
-        homeX: s.x, homeY: s.y, dir: Math.random() < 0.5 ? -1 : 1, phase: Math.random() * 6,
-        speed: def.speed * ml.speed, frozenUntil: 0, throwAt: 1 + Math.random() * ml.throwEvery,
-      });
-    }
-  }
 
   const trashCount = Math.min(R.trashCount, m.T.length - 2);
   const spots = [...m.T].sort(() => Math.random() - 0.5);
   const trash = spots.slice(0, trashCount).map((s, i) => ({ id: i + 1, k: TRASH_KINDS[i % TRASH_KINDS.length], spot: s, lockedBy: null }));
 
-  return {
-    level, time: 0, ml,
+  const w = {
+    level, levelIndex, levelDef: def, time: 0, nextId: 1,
+    ml: MONSTER_LEVEL[R.monsterLevel] || MONSTER_LEVEL.normal,
     checkpoints: [{ x: start.x, ty: start.ty }, ...flags.map((f) => ({ x: f.x, ty: f.ty }))],
     checkpoint: 0,
     groupHearts: R.groupHearts, groupMax: R.groupHearts,
-    trash, trashCollected: 0, trashTotal: trashCount,
-    monsters, bolts: [], rocks: [], fx: [],
-    exit: { x: m.E[0].x - 16, y: m.E[0].y - 64, w: 64, h: 96 },
+    trash,
+    trashCollected: carry?.trashCollected || 0,
+    trashTotal: (carry?.trashTotal || 0) + trashCount,
+    monsters: [], bolts: [], rocks: [], waves: [], fx: [],
+    exit: m.E[0] ? { x: m.E[0].x - 16, y: m.E[0].y - 64, w: 64, h: 96 } : null,
     exitDeadline: null,
-    usedQuestions: new Set(),
+    boss: null, fuel: null,
+    usedQuestions: carry?.usedQuestions || new Set(),
+    transitionAt: null,
     victory: false,
   };
+  for (const k of ['c', 'd', 'p']) for (const s of m[k]) w.monsters.push(makeMonster(w, k, s.x, s.y));
+
+  if (m.B[0]) {
+    const bl = BOSS_LEVEL[R.bossLevel] || BOSS_LEVEL.normal;
+    const nPlayers = Math.max(1, [...room.players.values()].filter((p) => p.connected).length);
+    const hp = Math.round(BOSS.baseHp * bl.hp * (1 + 0.35 * (nPlayers - 1)));
+    w.boss = {
+      x: m.B[0].x - 32, y: (m.B[0].ty + 1) * TILE - BOSS.h, w: BOSS.w, h: BOSS.h, vx: 0, vy: 0,
+      hp, max: hp, alive: true, state: 'sleep', t: 0, dir: -1, enraged: false, frozenUntil: 0, air: 0, bl,
+    };
+  }
+  return w;
 }
 
 function freshPlayerData(room) {
@@ -125,7 +149,7 @@ function spawnPlayer(room, p, idx = Math.floor(Math.random() * 6)) {
     if (!Physics.rectSolid(w.level, tryX, y, PW, PH) && Physics.rectSolid(w.level, tryX, y + PH + 2, PW, 2)) { x = tryX; break; }
   }
   Object.assign(p.data, { x, y, vx: 0, vy: 0 });
-  sendTo(room, p, { type: 'teleport', x, y });
+  sendTo(room, p, { type: 'teleport', x, y, lv: w.levelIndex });
 }
 
 function damage(room, p, from) {
@@ -194,7 +218,7 @@ function handleInput(room, p, msg) {
   switch (msg.type) {
     case 'spawnme':
       if (d.x == null || d.dead) { if (!d.dead) spawnPlayer(room, p); }
-      else sendTo(room, p, { type: 'teleport', x: d.x, y: d.y });
+      else sendTo(room, p, { type: 'teleport', x: d.x, y: d.y, lv: w.levelIndex });
       if (d.answering) {
         // Voltou no meio de uma pergunta: solta o lixo
         const t = w.trash.find((x) => x.id === d.answering.trashId);
@@ -238,6 +262,8 @@ function handleInput(room, p, msg) {
         for (const mo of w.monsters) {
           if (mo.alive && dist2(center(mo, mo.w, mo.h), c) < ab.radius ** 2) mo.frozenUntil = w.time + ab.dur;
         }
+        const b = w.boss; // o chefão é forte: fica congelado só um pouquinho
+        if (b?.alive && b.state !== 'sleep' && dist2(center(b, b.w, b.h), c) < (ab.radius + 60) ** 2) b.frozenUntil = w.time + 1.5;
       }
       fx(w, ab.id, c.x, c.y, { r: ab.radius || 0 });
       sendTo(room, p, { type: 'cd', seconds: ab.cd });
@@ -352,6 +378,23 @@ function stepShots(room, dt) {
       }
     }
   }
+  const boss = w.boss;
+  if (boss?.alive && boss.state !== 'sleep') {
+    for (const b of w.bolts) {
+      if (b.life > 0 && b.x > boss.x && b.x < boss.x + boss.w && b.y > boss.y && b.y < boss.y + boss.h) {
+        b.life = 0;
+        boss.hp--;
+        b.owner.score += 1;
+        fx(w, 'hit', b.x, b.y);
+        if (boss.hp <= 0) { defeatBoss(room); break; }
+        if (!boss.enraged && boss.hp <= boss.max / 2) {
+          boss.enraged = true;
+          fx(w, 'msg', 0, 0, { text: 'O Capitão Crateron ficou BRAVO! 😡 Cuidado!' });
+        }
+        room.markDirty();
+      }
+    }
+  }
   w.bolts = w.bolts.filter((b) => b.life > 0);
 
   for (const r of w.rocks) {
@@ -416,8 +459,19 @@ function stepPlayers(room) {
       }
     }
 
+    // Chefão, ondas de choque e combustível
+    const boss = w.boss;
+    if (boss?.alive && boss.state !== 'sleep' && overlap(box, { x: boss.x + 10, y: boss.y + 12, w: boss.w - 20, h: boss.h - 12 })) damage(room, p, center(boss, boss.w, boss.h));
+    for (const wv of w.waves) if (overlap(box, wv)) { damage(room, p, { x: wv.x - wv.dir * 50, y: wv.y }); break; }
+    if (w.fuel && !w.transitionAt && !w.victory && overlap(box, w.fuel)) {
+      p.score += 20;
+      fx(w, 'collect', w.fuel.x + 16, w.fuel.y + 16, { text: `${p.name} pegou o COMBUSTÍVEL! ⛽🎉` });
+      w.fuel = null;
+      finishLevel(room);
+    }
+
     // Cápsula de fuga
-    if (overlap(box, w.exit)) {
+    if (w.exit && overlap(box, w.exit)) {
       d.inPod = true;
       p.score += 5;
       podCount++;
@@ -430,10 +484,150 @@ function stepPlayers(room) {
     }
   }
 
-  if (w.exitDeadline != null && (podCount >= active || w.time >= w.exitDeadline)) {
+  if (w.exitDeadline != null && !w.transitionAt && (podCount >= active || w.time >= w.exitDeadline)) {
+    w.exitDeadline = null;
+    finishLevel(room);
+  }
+}
+
+// ------------------------------------------------------------------
+// Fim de fase: vai para a próxima ou termina a aventura
+
+function finishLevel(room) {
+  const w = room.world;
+  if (w.levelIndex + 1 < LEVELS.length) {
+    w.transitionAt = w.time + PHASE_BREAK;
+    fx(w, 'msg', 0, 0, { text: `🎉 Fase concluída! Próxima: ${LEVELS[w.levelIndex + 1].title}` });
+  } else {
     w.victory = true;
     room.end('victory');
   }
+  room.markDirty();
+}
+
+function nextLevel(room) {
+  const old = room.world;
+  room.world = createWorld(room, old.levelIndex + 1, old);
+  let i = 0;
+  for (const p of room.players.values()) {
+    p.data = freshPlayerData(room);
+    if (p.connected) spawnPlayer(room, p, i++);
+  }
+  room.markDirty();
+}
+
+// ------------------------------------------------------------------
+// Capitão Crateron
+
+function defeatBoss(room) {
+  const w = room.world;
+  const b = w.boss;
+  b.alive = false;
+  for (const m of w.monsters) if (m.k === 'd') m.alive = false;
+  w.rocks = []; w.waves = [];
+  for (const p of room.players.values()) if (p.connected) p.score += 10;
+  fx(w, 'boom', b.x + b.w / 2, b.y + b.h / 2);
+  fx(w, 'msg', 0, 0, { text: 'O Capitão Crateron foi derrotado! Peguem o combustível! ⛽' });
+  w.fuel = { x: b.x + b.w / 2 - 16, y: b.y + b.h - 40, w: 32, h: 40 };
+  room.markDirty();
+}
+
+function stepBoss(room, dt) {
+  const w = room.world;
+  const b = w.boss;
+  if (!b?.alive) return;
+  const lv = w.level;
+  const bc = center(b, b.w, b.h);
+  const players = [...room.players.values()].filter((p) => p.connected && p.data.x != null && !p.data.dead);
+  const target = players.map((p) => center(p.data, PW, PH)).sort((a, c) => dist2(a, bc) - dist2(c, bc))[0];
+
+  if (b.state === 'sleep') {
+    if (target && Math.abs(target.x - bc.x) < BOSS.wakeDist) {
+      b.state = 'roar'; b.t = 1.6;
+      fx(w, 'msg', 0, 0, { text: '☠️ O Capitão Crateron acordou! Usem o laser! ⚡' });
+      room.markDirty();
+    }
+    return;
+  }
+  if (w.time < b.frozenUntil) return;
+
+  const pause = b.bl.pause * (b.enraged ? 0.65 : 1);
+  const speed = 65 * b.bl.speed * (b.enraged ? 1.4 : 1);
+  b.t -= dt;
+  const go = (state, t) => { b.state = state; b.t = t; };
+
+  switch (b.state) {
+    case 'roar':
+      b.vx = 0;
+      if (b.t <= 0) go('walk', 2 * pause);
+      break;
+    case 'walk':
+      if (target) { b.dir = Math.sign(target.x - bc.x) || b.dir; b.vx = b.dir * speed; }
+      if (b.t <= 0) {
+        const drones = w.monsters.filter((m) => m.alive && m.k === 'd').length;
+        const options = ['rocks', 'rocks', 'jump', 'jump'];
+        if (drones < 3) options.push('summon');
+        const pick = rnd(options);
+        if (pick === 'rocks') go('windup', 0.7 * pause);
+        else if (pick === 'jump') go('crouch', 0.6 * pause);
+        else go('summon', 0.9 * pause);
+      }
+      break;
+    case 'windup': // levanta as garras e joga pedras
+      b.vx = 0;
+      if (b.t <= 0) {
+        const n = b.enraged ? 5 : 3;
+        for (let i = 0; i < n; i++) {
+          const dx = (target ? target.x - bc.x : b.dir * 200) + (i - (n - 1) / 2) * 70;
+          w.rocks.push({ x: bc.x, y: b.y + 10, vx: Math.max(-300, Math.min(300, dx / 1.2)), vy: -330 - Math.random() * 40, life: 4 });
+        }
+        go('walk', 1.8 * pause);
+      }
+      break;
+    case 'crouch': // se abaixa e PULA
+      b.vx = 0;
+      if (b.t <= 0) {
+        b.vy = -520;
+        b.vx = target ? Math.max(-260, Math.min(260, (target.x - bc.x) / 1.4)) : 0;
+        b.air = 0;
+        go('jump', 3);
+      }
+      break;
+    case 'jump':
+      b.air += dt;
+      if (b.onGround && b.air > 0.2) {
+        // Caiu: onda de choque para os dois lados (pule para escapar!)
+        const gy = b.y + b.h;
+        for (const dir of [-1, 1]) w.waves.push({ x: bc.x - 15, y: gy - 26, w: 30, h: 26, dir, life: 1.8 });
+        fx(w, 'boom', bc.x, gy - 10);
+        go('walk', 1.6 * pause);
+      }
+      break;
+    case 'summon': // chama drones piratas
+      b.vx = 0;
+      if (b.t <= 0) {
+        for (const off of [-180, 180]) {
+          const m = makeMonster(w, 'd', Math.max(64, Math.min(lv.pxW - 96, bc.x + off)), 11 * TILE);
+          w.monsters.push(m);
+          fx(w, 'pop', m.x + 15, m.y + 10);
+        }
+        go('walk', 1.6 * pause);
+      }
+      break;
+  }
+
+  b.vy = Math.min(600, b.vy + Physics.MOON.gravity * dt);
+  Physics.moveBody(lv, b, dt);
+
+  // Ondas de choque andam pelo chão até bater numa parede ou chegar num buraco
+  for (const wv of w.waves) {
+    wv.x += wv.dir * 330 * dt;
+    wv.life -= dt;
+    const frontX = wv.dir > 0 ? wv.x + wv.w : wv.x;
+    const ty = Math.floor((wv.y + wv.h / 2) / TILE);
+    if (Physics.isSolid(lv, Math.floor(frontX / TILE), ty) || !Physics.isSolid(lv, Math.floor((wv.x + wv.w / 2) / TILE), ty + 1)) wv.life = 0;
+  }
+  w.waves = w.waves.filter((wv) => wv.life > 0);
 }
 
 function snapshot(room) {
@@ -454,6 +648,9 @@ function snapshot(room) {
     b: w.bolts.map((b) => [r(b.x), r(b.y), r(b.vx), r(b.vy)]),
     r: w.rocks.map((x) => [r(x.x), r(x.y)]),
     tr: w.trash.map((t) => ({ id: t.id, k: t.k, x: t.spot.x, y: t.spot.y, l: t.lockedBy ? 1 : 0 })),
+    bo: w.boss ? { x: r(w.boss.x), y: r(w.boss.y), f: w.boss.dir, hp: w.boss.hp, max: w.boss.max, st: w.boss.alive ? w.boss.state : 'dead', en: w.boss.enraged ? 1 : 0, fz: w.time < w.boss.frozenUntil ? 1 : 0 } : null,
+    sw: w.waves.map((v) => [r(v.x), r(v.y), v.dir]),
+    fu: w.fuel ? [r(w.fuel.x), r(w.fuel.y)] : null,
     g: summary(room),
     fx: w.fx,
   };
@@ -463,7 +660,10 @@ function summary(room) {
   const w = room.world;
   if (!w) return null;
   return {
-    level: LEVEL.title,
+    lv: w.levelIndex, lvs: LEVELS.length,
+    level: w.levelDef.title,
+    next: w.transitionAt != null ? LEVELS[w.levelIndex + 1]?.title : null,
+    nextIn: w.transitionAt != null ? Math.max(0, Math.ceil(w.transitionAt - w.time)) : null,
     hp: w.groupHearts, max: w.groupMax,
     trash: w.trashCollected, total: w.trashTotal,
     cp: w.checkpoint, cps: w.checkpoints.length - 1,
@@ -487,6 +687,14 @@ module.exports = {
       options: [{ value: 'facil', label: 'Fáceis' }, { value: 'misturado', label: 'Misturadas' }, { value: 'medio', label: 'Médias' }],
     },
     {
+      key: 'startPhase', label: 'Começar na fase', type: 'select', default: '1',
+      options: LEVELS.map((l, i) => ({ value: String(i + 1), label: `${i + 1}. ${l.title}` })),
+    },
+    {
+      key: 'bossLevel', label: 'Força do chefão', type: 'select', default: 'normal',
+      options: [{ value: 'facil', label: 'Fácil' }, { value: 'normal', label: 'Normal' }, { value: 'dificil', label: 'Difícil' }],
+    },
+    {
       key: 'monsterLevel', label: 'Monstros', type: 'select', default: 'normal',
       options: [{ value: 'calmo', label: 'Calmos' }, { value: 'normal', label: 'Normais' }, { value: 'agitado', label: 'Agitados' }],
     },
@@ -501,8 +709,11 @@ module.exports = {
     };
   },
 
+  LEVELS,
+
   onStart(room) {
-    room.world = createWorld(room);
+    const idx = Math.max(0, Math.min(LEVELS.length - 1, Number(room.rules.startPhase) - 1 || 0));
+    room.world = createWorld(room, idx);
     let i = 0;
     for (const p of room.players.values()) {
       p.data = freshPlayerData(room);
@@ -522,9 +733,17 @@ module.exports = {
     if (!w) return;
     const dt = dtMs / 1000;
     w.time += dt;
-    stepMonsters(room, dt);
-    stepShots(room, dt);
-    stepPlayers(room);
+    if (w.transitionAt != null) {
+      // Tela de "Fase concluída": o mundo espera e depois troca de fase
+      if (w.time >= w.transitionAt) nextLevel(room);
+    } else {
+      stepMonsters(room, dt);
+      stepBoss(room, dt);
+      stepShots(room, dt);
+      stepPlayers(room);
+    }
+    if (room.world !== w) return; // trocou de fase neste quadro
+
     const snap = snapshot(room);
     w.fx = [];
     room.io.to('players').to('screens').to('hosts').emit('world', snap);
@@ -538,7 +757,7 @@ module.exports = {
     const w = room.world;
     if (!w) return {};
     return {
-      title: w.victory ? 'Vocês fugiram do navio pirata! 🚀' : 'Fim de jogo!',
+      title: w.victory ? 'Vocês pegaram o combustível! ⛽🚀 Próxima missão: construir o foguete!' : `Fim de jogo! (fase ${w.levelIndex + 1}: ${w.levelDef.title})`,
       trash: w.trashCollected, trashTotal: w.trashTotal,
     };
   },
