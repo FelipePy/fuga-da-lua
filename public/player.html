@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#05061a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Fuga da Lua</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/game/game.css">
+</head>
+<body>
+  <div class="me-tag chip" id="meTag" hidden></div>
+
+  <!-- 1. Montar o astronauta e entrar -->
+  <section class="center" id="vJoin" hidden>
+    <form class="join card stack" id="joinForm">
+      <h1>🌕 Fuga da Lua</h1>
+      <div class="join-grid">
+        <div class="stack">
+          <label class="stack" style="gap:4px">
+            <strong>Seu nome</strong>
+            <input id="name" maxlength="16" autocomplete="nickname" autocapitalize="words" required placeholder="Ex.: Ana">
+          </label>
+          <strong>Cor do traje</strong>
+          <div class="swatches" id="colors"></div>
+          <strong>Enfeite do capacete</strong>
+          <div class="pills" id="accs"></div>
+        </div>
+        <div class="stack" style="align-items:center">
+          <canvas id="preview" width="140" height="150" aria-label="Seu astronauta"></canvas>
+        </div>
+      </div>
+      <strong>Habilidade</strong>
+      <div class="abilities" id="abilities"></div>
+      <button type="submit" id="joinBtn">Entrar na nave 🚀</button>
+    </form>
+  </section>
+
+  <!-- 2. Esperando o host -->
+  <section class="center" id="vLobby" hidden>
+    <div class="stack" style="max-width:600px;align-items:center">
+      <h1>Você entrou! 🎉</h1>
+      <p class="muted">Espere o host começar a aventura.</p>
+      <div class="how card">
+        <p><strong>💻 Computador:</strong> A/D andar · W ou espaço pular · clique atira · botão direito ou Q usa a habilidade</p>
+        <p><strong>📱 Celular:</strong> deite o celular · ◀ ▶ andar · ⬆ pular · ⚡ laser · botão da habilidade</p>
+        <p>♻️ Encoste no lixo espacial e responda a pergunta para coletar!</p>
+      </div>
+      <ul class="players" id="lobbyPlayers" style="justify-content:center"></ul>
+      <div class="row" style="justify-content:center">
+        <button class="secondary small" id="editSkin">✏️ Mudar meu astronauta</button>
+        <button class="secondary small" id="leave">Sair da sala</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. O jogo -->
+  <section id="vGame" hidden>
+    <canvas id="cv"></canvas>
+    <div class="hud">
+      <div class="hud-box" id="hHearts"></div>
+      <div class="hud-box gbar" title="Vida do grupo"><div class="gfill" id="hGroup"></div><span id="hGroupTxt"></span></div>
+      <div class="hud-box" id="hTrash">♻️ 0</div>
+      <div class="hud-box" id="hFlag">🚩 0</div>
+      <div class="hud-box warn" id="hExit" hidden></div>
+    </div>
+    <div class="feed" id="feed"></div>
+    <div class="hurt-flash" id="hurtFlash"></div>
+
+    <div class="touch" id="touch">
+      <div class="pad" data-pad><span>◀</span><span>▶</span></div>
+      <div class="btns">
+        <button type="button" class="tb ability" data-btn="ability" id="bAbility"><span id="abIcon">🚀</span><i class="cd" id="cdShade"></i></button>
+        <button type="button" class="tb shoot" data-btn="shoot">⚡</button>
+        <button type="button" class="tb jump" data-btn="jump">⬆</button>
+      </div>
+    </div>
+    <div class="pc-ability" id="pcAbility"><span id="pcAbIcon">🚀</span> <span id="pcAbTxt">Q</span></div>
+    <button class="secondary small fullscreen" id="bFull" type="button" aria-label="Tela cheia"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+
+    <div class="ov" id="oCount" hidden><div><p>Prepare-se!</p><div class="big-number" id="countNum">3</div></div></div>
+    <div class="ov" id="oPause" hidden><div><h1>⏸️ Pausa</h1><p>O host pausou o jogo.</p></div></div>
+    <div class="ov" id="oDead" hidden><div><h1>💫 Fora de órbita!</h1><p>Voltando na bandeira em <span id="deadSec">5</span>…</p></div></div>
+    <div class="ov soft" id="oPod" hidden><div><h1>🚀 Você está na cápsula!</h1><p id="podTxt">Esperando o time…</p></div></div>
+    <div class="ov" id="oQuestion" hidden>
+      <div class="qcard">
+        <div class="qkind" id="qKind">🛰️</div>
+        <h2 id="qText"></h2>
+        <div class="qopts" id="qOpts"></div>
+        <p class="qfb" id="qFeedback"></p>
+      </div>
+    </div>
+    <div class="ov" id="oRotate" hidden><div><h1>📱↻</h1><p>Gire o celular para jogar deitado.</p></div></div>
+  </section>
+
+  <!-- 4. Fim -->
+  <section class="center" id="vEnded" hidden>
+    <div class="stack" style="width:100%;max-width:480px">
+      <h1 id="endTitle">Fim de jogo!</h1>
+      <p id="endTrash" class="end-trash"></p>
+      <ol class="ranking" id="ranking"></ol>
+      <p class="muted">Espere o host começar outra partida.</p>
+    </div>
+  </section>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/common.js"></script>
+  <script src="/shared/physics.js"></script>
+  <script src="/game/render.js"></script>
+  <script src="/game/input.js"></script>
+  <script src="/game/engine.js"></script>
+  <script src="/player.js"></script>
+</body>
+</html>

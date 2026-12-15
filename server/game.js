@@ -1,0 +1,545 @@
+// =====================================================================
+//  FUGA DA LUA: o mundo da fase, rodando no servidor.
+//
+//  Cada aparelho move o PRÓPRIO astronauta e manda a posição (20x/s).
+//  O servidor cuida do que é de todo mundo: monstros, tiros, pedras,
+//  lixo espacial + perguntas, vida (individual e do grupo), bandeiras
+//  e a cápsula de fuga. Ele manda o mundo para todos 20x/s ("world").
+//
+//  Mensagens que chegam dos aparelhos (socket 'input'):
+//    { type: 'pos', x, y, vx, vy, f, a }  posição do meu astronauta
+//    { type: 'shoot', angle }             laser
+//    { type: 'ability' }                  habilidade (jato/escudo/congelar)
+//    { type: 'touchTrash', id }           encostei num lixo
+//    { type: 'answer', choice }           respondi a pergunta
+//    { type: 'spawnme' }                  acabei de abrir/voltar: onde eu estou?
+//  Mensagens só para um jogador (evento 'g'):
+//    teleport, question, answer, hurt, dead, revived, cd
+// =====================================================================
+
+const Physics = require('../shared/physics');
+const LEVEL = require('./levels/moon-escape');
+const QUESTIONS = require('./questions');
+
+const { TILE, overlap } = Physics;
+const PW = 22, PH = 30; // tamanho do astronauta
+
+const SKINS = {
+  colors: ['#f97316', '#3b82f6', '#22c55e', '#ec4899', '#eab308', '#8b5cf6', '#14b8a6', '#ef4444', '#f8fafc', '#64748b'],
+  accessories: [
+    { id: 'nada', label: 'Nada' }, { id: 'antena', label: 'Antena' }, { id: 'orelhas', label: 'Orelhas' },
+    { id: 'coroa', label: 'Coroa' }, { id: 'estrela', label: 'Estrela' }, { id: 'chifres', label: 'Chifres' },
+    { id: 'flor', label: 'Flor' },
+  ],
+  abilities: [
+    { id: 'jato', label: 'Jato', icon: '🚀', desc: 'Impulso para cima, até no ar', cd: 3.5 },
+    { id: 'escudo', label: 'Escudo', icon: '🛡️', desc: 'Protege você e quem está perto', cd: 12, dur: 4, radius: 170 },
+    { id: 'congelar', label: 'Congelar', icon: '❄️', desc: 'Paralisa os monstros em volta', cd: 10, dur: 4, radius: 230 },
+  ],
+};
+const ABILITY = Object.fromEntries(SKINS.abilities.map((a) => [a.id, a]));
+
+const MONSTERS = {
+  c: { w: 28, h: 20, speed: 55, hp: 1 },  // rastejante lunar
+  d: { w: 30, h: 20, speed: 1, hp: 1 },   // drone pirata
+  p: { w: 26, h: 34, speed: 38, hp: 2 },  // pirata lunar
+};
+const MONSTER_LEVEL = { calmo: { speed: 0.7, throwEvery: 4.5 }, normal: { speed: 1, throwEvery: 3.2 }, agitado: { speed: 1.35, throwEvery: 2.2 } };
+const TRASH_KINDS = ['lata', 'garrafa', 'satelite', 'parafuso', 'caixa', 'saco'];
+const SHOOT_CD = 0.3;
+const EXIT_WAIT = 30;
+
+const parsed = Physics.parseLevel(LEVEL.rows);
+const rnd = (list) => list[Math.floor(Math.random() * list.length)];
+const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+const center = (o, w, h) => ({ x: o.x + w / 2, y: o.y + h / 2 });
+
+// ------------------------------------------------------------------
+
+function createWorld(room) {
+  const level = parsed;
+  const m = level.marks;
+  const start = m.P[0];
+  const flags = [...m.F].sort((a, b) => a.x - b.x);
+  const R = room.rules;
+  const ml = MONSTER_LEVEL[R.monsterLevel] || MONSTER_LEVEL.normal;
+  let nextId = 1;
+
+  const monsters = [];
+  for (const k of ['c', 'd', 'p']) {
+    for (const s of m[k]) {
+      const def = MONSTERS[k];
+      monsters.push({
+        id: nextId++, k, w: def.w, h: def.h, hp: def.hp, alive: true,
+        x: s.x + (TILE - def.w) / 2, y: s.y + TILE - def.h, vx: 0, vy: 0,
+        homeX: s.x, homeY: s.y, dir: Math.random() < 0.5 ? -1 : 1, phase: Math.random() * 6,
+        speed: def.speed * ml.speed, frozenUntil: 0, throwAt: 1 + Math.random() * ml.throwEvery,
+      });
+    }
+  }
+
+  const trashCount = Math.min(R.trashCount, m.T.length - 2);
+  const spots = [...m.T].sort(() => Math.random() - 0.5);
+  const trash = spots.slice(0, trashCount).map((s, i) => ({ id: i + 1, k: TRASH_KINDS[i % TRASH_KINDS.length], spot: s, lockedBy: null }));
+
+  return {
+    level, time: 0, ml,
+    checkpoints: [{ x: start.x, ty: start.ty }, ...flags.map((f) => ({ x: f.x, ty: f.ty }))],
+    checkpoint: 0,
+    groupHearts: R.groupHearts, groupMax: R.groupHearts,
+    trash, trashCollected: 0, trashTotal: trashCount,
+    monsters, bolts: [], rocks: [], fx: [],
+    exit: { x: m.E[0].x - 16, y: m.E[0].y - 64, w: 64, h: 96 },
+    exitDeadline: null,
+    usedQuestions: new Set(),
+    victory: false,
+  };
+}
+
+function freshPlayerData(room) {
+  return {
+    x: null, y: null, vx: 0, vy: 0, f: 1, a: 0,
+    hearts: room.rules.hearts, dead: false, respawnAt: 0,
+    invulnUntil: 0, shieldUntil: 0, answering: null, inPod: false,
+    shootReady: 0, abilityReady: 0,
+  };
+}
+
+function sendTo(room, p, msg) {
+  room.io.to(`player:${p.token}`).emit('g', msg);
+}
+
+function fx(w, type, x, y, extra) {
+  w.fx.push({ type, x: Math.round(x), y: Math.round(y), ...extra });
+}
+
+// Coloca o jogador perto da bandeira atual (espalhando um pouco para não ficar todo mundo junto)
+function spawnPlayer(room, p, idx = Math.floor(Math.random() * 6)) {
+  const w = room.world;
+  const cp = w.checkpoints[w.checkpoint];
+  const y = (cp.ty + 1) * TILE - PH - 1;
+  const offsets = [0, 26, -26, 52, -52, 78, -78];
+  let x = cp.x + 5;
+  for (let i = 0; i < offsets.length; i++) {
+    const tryX = cp.x + 5 + offsets[(idx + i) % offsets.length];
+    if (!Physics.rectSolid(w.level, tryX, y, PW, PH) && Physics.rectSolid(w.level, tryX, y + PH + 2, PW, 2)) { x = tryX; break; }
+  }
+  Object.assign(p.data, { x, y, vx: 0, vy: 0 });
+  sendTo(room, p, { type: 'teleport', x, y });
+}
+
+function damage(room, p, from) {
+  const w = room.world;
+  const d = p.data;
+  if (d.dead || d.answering || d.inPod || w.time < d.invulnUntil || w.time < d.shieldUntil) return;
+  d.hearts--;
+  w.groupHearts--;
+  d.invulnUntil = w.time + 1.5;
+  const dir = from ? Math.sign(d.x + PW / 2 - from.x) || 1 : 0;
+  fx(w, 'hurt', d.x + PW / 2, d.y + PH / 2);
+  sendTo(room, p, { type: 'hurt', dir, hearts: d.hearts });
+  room.markDirty();
+
+  if (w.groupHearts <= 0) return wipe(room);
+  if (d.hearts <= 0) {
+    d.dead = true;
+    d.respawnAt = w.time + 5;
+    sendTo(room, p, { type: 'dead', seconds: 5 });
+  }
+}
+
+// A vida do grupo acabou: todo mundo volta para a última bandeira, vida cheia.
+function wipe(room) {
+  const w = room.world;
+  w.groupHearts = w.groupMax;
+  let i = 0;
+  for (const p of room.players.values()) {
+    Object.assign(p.data, { hearts: room.rules.hearts, dead: false, invulnUntil: w.time + 3 });
+    if (p.connected && !p.data.inPod) spawnPlayer(room, p, i++);
+  }
+  fx(w, 'msg', 0, 0, { text: 'A vida do grupo acabou! Todos de volta para a bandeira 🚩' });
+  room.markDirty();
+}
+
+function pickQuestion(room) {
+  const w = room.world;
+  const want = room.rules.quizLevel;
+  const pool = QUESTIONS.map((q, i) => ({ q, i })).filter(({ q }) =>
+    want === 'misturado' || (want === 'facil' ? q.level === 1 : q.level === 2));
+  let fresh = pool.filter(({ i }) => !w.usedQuestions.has(i));
+  if (fresh.length === 0) { for (const { i } of pool) w.usedQuestions.delete(i); fresh = pool; }
+  const { q, i } = rnd(fresh);
+  w.usedQuestions.add(i);
+  // Embaralha as alternativas guardando onde ficou a certa
+  const order = q.options.map((_, k) => k).sort(() => Math.random() - 0.5);
+  return { text: q.q, options: order.map((k) => q.options[k]), correct: order.indexOf(q.answer), correctText: q.options[q.answer] };
+}
+
+// Lixo errado vai para outro lugar, longe de quem errou
+function moveTrash(w, t, awayFrom) {
+  const used = new Set(w.trash.map((x) => x.spot));
+  const free = w.level.marks.T.filter((s) => !used.has(s));
+  if (free.length === 0) return;
+  const far = free.filter((s) => !awayFrom || Math.abs(s.x - awayFrom.x) > 400);
+  t.spot = rnd(far.length ? far : free);
+}
+
+// ------------------------------------------------------------------
+
+function handleInput(room, p, msg) {
+  const w = room.world;
+  const d = p.data;
+  if (!w || !msg) return;
+
+  switch (msg.type) {
+    case 'spawnme':
+      if (d.x == null || d.dead) { if (!d.dead) spawnPlayer(room, p); }
+      else sendTo(room, p, { type: 'teleport', x: d.x, y: d.y });
+      if (d.answering) {
+        // Voltou no meio de uma pergunta: solta o lixo
+        const t = w.trash.find((x) => x.id === d.answering.trashId);
+        if (t) t.lockedBy = null;
+        d.answering = null;
+      }
+      return;
+
+    case 'pos': {
+      if (d.dead || d.answering || d.inPod) return;
+      const x = Number(msg.x), y = Number(msg.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      d.x = Math.max(0, Math.min(w.level.pxW - PW, x));
+      d.y = Math.max(-200, Math.min(w.level.pxH + 400, y));
+      d.vx = Number(msg.vx) || 0;
+      d.vy = Number(msg.vy) || 0;
+      d.f = msg.f < 0 ? -1 : 1;
+      d.a = msg.a | 0;
+      return;
+    }
+
+    case 'shoot': {
+      if (d.dead || d.answering || d.inPod || d.x == null || w.time < d.shootReady) return;
+      const angle = Number(msg.angle);
+      if (!Number.isFinite(angle)) return;
+      d.shootReady = w.time + SHOOT_CD;
+      w.bolts.push({ x: d.x + PW / 2, y: d.y + PH / 2 - 4, vx: Math.cos(angle) * 620, vy: Math.sin(angle) * 620, life: 0.7, owner: p });
+      return;
+    }
+
+    case 'ability': {
+      const ab = ABILITY[p.extra?.ability] || ABILITY.jato;
+      if (d.dead || d.answering || d.inPod || d.x == null || w.time < d.abilityReady) return;
+      d.abilityReady = w.time + ab.cd;
+      const c = center(d, PW, PH);
+      if (ab.id === 'escudo') {
+        for (const o of room.players.values()) {
+          if (o.data.x != null && dist2(center(o.data, PW, PH), c) < ab.radius ** 2) o.data.shieldUntil = w.time + ab.dur;
+        }
+      } else if (ab.id === 'congelar') {
+        for (const mo of w.monsters) {
+          if (mo.alive && dist2(center(mo, mo.w, mo.h), c) < ab.radius ** 2) mo.frozenUntil = w.time + ab.dur;
+        }
+      }
+      fx(w, ab.id, c.x, c.y, { r: ab.radius || 0 });
+      sendTo(room, p, { type: 'cd', seconds: ab.cd });
+      return;
+    }
+
+    case 'touchTrash': {
+      if (d.dead || d.answering || d.inPod || d.x == null) return;
+      const t = w.trash.find((x) => x.id === msg.id);
+      if (!t || t.lockedBy) return;
+      const c = center(d, PW, PH);
+      if (dist2(c, { x: t.spot.x + 16, y: t.spot.y + 16 }) > 90 ** 2) return; // longe demais
+      const q = pickQuestion(room);
+      t.lockedBy = p.id;
+      d.answering = { trashId: t.id, correct: q.correct, correctText: q.correctText };
+      sendTo(room, p, { type: 'question', trashId: t.id, kind: t.k, text: q.text, options: q.options });
+      return;
+    }
+
+    case 'answer': {
+      const ans = d.answering;
+      if (!ans) return;
+      const t = w.trash.find((x) => x.id === ans.trashId);
+      d.answering = null;
+      d.invulnUntil = w.time + 3; // a janela da resposta ainda fica um pouco na tela
+      if (!t) return;
+      t.lockedBy = null;
+      if (Number(msg.choice) === ans.correct) {
+        w.trash = w.trash.filter((x) => x !== t);
+        w.trashCollected++;
+        p.score += 10;
+        fx(w, 'collect', t.spot.x + 16, t.spot.y + 16, { text: `${p.name} coletou lixo! ♻️ ${w.trashCollected}/${w.trashTotal}` });
+        sendTo(room, p, { type: 'answer', ok: true });
+      } else {
+        moveTrash(w, t, d);
+        fx(w, 'poof', d.x + PW / 2, d.y);
+        sendTo(room, p, { type: 'answer', ok: false, correctText: ans.correctText });
+      }
+      room.markDirty();
+      return;
+    }
+  }
+}
+
+// ------------------------------------------------------------------
+
+function stepMonsters(room, dt) {
+  const w = room.world;
+  const lv = w.level;
+  const players = [...room.players.values()].filter((p) => p.connected && p.data.x != null && !p.data.dead && !p.data.inPod);
+
+  for (const m of w.monsters) {
+    if (!m.alive || w.time < m.frozenUntil) continue;
+
+    if (m.k === 'd') {
+      // Drone: voa de um lado para o outro numa onda
+      m.phase += dt * 0.9 * m.speed;
+      const nx = m.homeX + Math.sin(m.phase) * 110;
+      m.dir = nx > m.x ? 1 : -1;
+      m.x = nx;
+      m.y = m.homeY + Math.sin(m.phase * 2.3) * 22;
+      continue;
+    }
+
+    // Rastejante e pirata: andam até bater na parede ou chegar na beirada
+    m.vx = m.dir * m.speed;
+    m.vy = Math.min(500, m.vy + Physics.MOON.gravity * dt);
+    Physics.moveBody(lv, m, dt);
+    if (m.hitWall) m.dir = -m.hitWall;
+    if (m.onGround) {
+      const aheadX = m.dir > 0 ? m.x + m.w + 2 : m.x - 2;
+      const below = Math.floor((m.y + m.h + 4) / TILE);
+      const t = Physics.tileAt(lv, Math.floor(aheadX / TILE), below);
+      if (t === ' ') m.dir = -m.dir;
+    }
+    if (m.y > lv.pxH + 100) m.alive = false;
+
+    if (m.k === 'p') {
+      m.throwAt -= dt;
+      if (m.throwAt <= 0) {
+        m.throwAt = w.ml.throwEvery;
+        const mc = center(m, m.w, m.h);
+        const target = players.map((p) => center(p.data, PW, PH)).filter((c) => dist2(c, mc) < 340 ** 2)
+          .sort((a, b) => dist2(a, mc) - dist2(b, mc))[0];
+        if (target) {
+          const dx = target.x - mc.x;
+          m.dir = Math.sign(dx) || m.dir;
+          w.rocks.push({ x: mc.x, y: mc.y - 10, vx: Math.max(-240, Math.min(240, dx / 1.1)), vy: -280, life: 4 });
+        }
+      }
+    }
+  }
+}
+
+function stepShots(room, dt) {
+  const w = room.world;
+  for (const b of w.bolts) {
+    b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+    if (Physics.isSolid(w.level, Math.floor(b.x / TILE), Math.floor(b.y / TILE))) b.life = 0;
+    for (const m of w.monsters) {
+      if (b.life <= 0 || !m.alive) continue;
+      if (b.x > m.x - 6 && b.x < m.x + m.w + 6 && b.y > m.y - 6 && b.y < m.y + m.h + 6) {
+        b.life = 0;
+        m.hp--;
+        fx(w, 'hit', b.x, b.y);
+        if (m.hp <= 0) {
+          m.alive = false;
+          b.owner.score += 2;
+          fx(w, 'pop', m.x + m.w / 2, m.y + m.h / 2, { k: m.k });
+          room.markDirty();
+        }
+      }
+    }
+  }
+  w.bolts = w.bolts.filter((b) => b.life > 0);
+
+  for (const r of w.rocks) {
+    r.vy += Physics.MOON.gravity * dt;
+    r.x += r.vx * dt; r.y += r.vy * dt; r.life -= dt;
+    if (Physics.isSolid(w.level, Math.floor(r.x / TILE), Math.floor(r.y / TILE))) { r.life = 0; fx(w, 'dust', r.x, r.y); }
+  }
+  w.rocks = w.rocks.filter((r) => r.life > 0 && r.y < w.level.pxH + 50);
+}
+
+function stepPlayers(room) {
+  const w = room.world;
+  let podCount = 0, active = 0;
+
+  for (const p of room.players.values()) {
+    const d = p.data;
+    if (!p.connected) {
+      if (d.answering) { // caiu no meio da pergunta: solta o lixo
+        const t = w.trash.find((x) => x.id === d.answering.trashId);
+        if (t) t.lockedBy = null;
+        d.answering = null;
+      }
+      continue;
+    }
+    active++;
+    if (d.inPod) { podCount++; continue; }
+    if (d.x == null) continue;
+
+    if (d.dead) {
+      if (w.time >= d.respawnAt) {
+        Object.assign(d, { dead: false, hearts: room.rules.hearts, invulnUntil: w.time + 2 });
+        spawnPlayer(room, p);
+        sendTo(room, p, { type: 'revived', hearts: d.hearts });
+        room.markDirty();
+      }
+      continue;
+    }
+
+    const box = { x: d.x + 3, y: d.y + 3, w: PW - 6, h: PH - 4 };
+
+    // Caiu numa cratera
+    if (d.y > w.level.pxH + 40) {
+      damage(room, p, null);
+      if (!d.dead) spawnPlayer(room, p);
+      continue;
+    }
+
+    for (const m of w.monsters) {
+      if (m.alive && w.time >= m.frozenUntil && overlap(box, m)) { damage(room, p, center(m, m.w, m.h)); break; }
+    }
+    for (const r of w.rocks) {
+      if (overlap(box, { x: r.x - 6, y: r.y - 6, w: 12, h: 12 })) { r.life = 0; damage(room, p, r); break; }
+    }
+
+    // Bandeiras: a mais distante alcançada vira o novo ponto de volta
+    for (let i = w.checkpoint + 1; i < w.checkpoints.length; i++) {
+      const cp = w.checkpoints[i];
+      if (Math.abs(d.x - cp.x) < 40 && Math.abs(d.y - cp.ty * TILE) < 100) {
+        w.checkpoint = i;
+        fx(w, 'flag', cp.x + 16, cp.ty * TILE, { text: `${p.name} alcançou a bandeira ${i}! 🚩` });
+        room.markDirty();
+      }
+    }
+
+    // Cápsula de fuga
+    if (overlap(box, w.exit)) {
+      d.inPod = true;
+      p.score += 5;
+      podCount++;
+      if (w.exitDeadline == null) {
+        w.exitDeadline = w.time + EXIT_WAIT;
+        fx(w, 'msg', 0, 0, { text: `${p.name} chegou na cápsula! Todos para lá em ${EXIT_WAIT}s! 🚀` });
+      }
+      sendTo(room, p, { type: 'inPod' });
+      room.markDirty();
+    }
+  }
+
+  if (w.exitDeadline != null && (podCount >= active || w.time >= w.exitDeadline)) {
+    w.victory = true;
+    room.end('victory');
+  }
+}
+
+function snapshot(room) {
+  const w = room.world;
+  const r = Math.round;
+  return {
+    t: r(w.time * 1000),
+    pl: [...room.players.values()].filter((p) => p.data.x != null).map((p) => {
+      const d = p.data;
+      return {
+        id: p.id, n: p.name, x: r(d.x), y: r(d.y), vx: r(d.vx), f: d.f, a: d.a,
+        c: p.extra?.color, acc: p.extra?.acc, ab: p.extra?.ability, h: d.hearts,
+        dd: d.dead ? 1 : 0, sh: w.time < d.shieldUntil ? 1 : 0, q: d.answering ? 1 : 0,
+        iv: w.time < d.invulnUntil ? 1 : 0, pod: d.inPod ? 1 : 0, off: p.connected ? 0 : 1,
+      };
+    }),
+    m: w.monsters.filter((m) => m.alive).map((m) => ({ id: m.id, k: m.k, x: r(m.x), y: r(m.y), f: m.dir, fz: w.time < m.frozenUntil ? 1 : 0 })),
+    b: w.bolts.map((b) => [r(b.x), r(b.y), r(b.vx), r(b.vy)]),
+    r: w.rocks.map((x) => [r(x.x), r(x.y)]),
+    tr: w.trash.map((t) => ({ id: t.id, k: t.k, x: t.spot.x, y: t.spot.y, l: t.lockedBy ? 1 : 0 })),
+    g: summary(room),
+    fx: w.fx,
+  };
+}
+
+function summary(room) {
+  const w = room.world;
+  if (!w) return null;
+  return {
+    level: LEVEL.title,
+    hp: w.groupHearts, max: w.groupMax,
+    trash: w.trashCollected, total: w.trashTotal,
+    cp: w.checkpoint, cps: w.checkpoints.length - 1,
+    exitLeft: w.exitDeadline != null ? Math.max(0, Math.ceil(w.exitDeadline - w.time)) : null,
+  };
+}
+
+// ------------------------------------------------------------------
+
+module.exports = {
+  name: 'Fuga da Lua 🌕',
+  SKINS,
+
+  ruleDefaults: { durationSeconds: 0, countdownSeconds: 3 },
+  rules: [
+    { key: 'hearts', label: 'Corações de cada jogador', type: 'number', default: 3, min: 1, max: 10 },
+    { key: 'groupHearts', label: 'Vida do grupo', type: 'number', default: 20, min: 3, max: 200 },
+    { key: 'trashCount', label: 'Quantidade de lixo espacial na fase', type: 'number', default: 12, min: 1, max: parsed.marks.T.length - 2 },
+    {
+      key: 'quizLevel', label: 'Perguntas', type: 'select', default: 'misturado',
+      options: [{ value: 'facil', label: 'Fáceis' }, { value: 'misturado', label: 'Misturadas' }, { value: 'medio', label: 'Médias' }],
+    },
+    {
+      key: 'monsterLevel', label: 'Monstros', type: 'select', default: 'normal',
+      options: [{ value: 'calmo', label: 'Calmos' }, { value: 'normal', label: 'Normais' }, { value: 'agitado', label: 'Agitados' }],
+    },
+  ],
+
+  // Skin e habilidade que o jogador escolheu ao entrar
+  validateExtra(extra = {}, previous = {}) {
+    return {
+      color: SKINS.colors.includes(extra.color) ? extra.color : previous.color || rnd(SKINS.colors),
+      acc: SKINS.accessories.some((a) => a.id === extra.acc) ? extra.acc : previous.acc || 'nada',
+      ability: ABILITY[extra.ability] ? extra.ability : previous.ability || 'jato',
+    };
+  },
+
+  onStart(room) {
+    room.world = createWorld(room);
+    let i = 0;
+    for (const p of room.players.values()) {
+      p.data = freshPlayerData(room);
+      spawnPlayer(room, p, i++);
+    }
+  },
+
+  onPlayerJoin(room, p) {
+    p.data = freshPlayerData(room);
+    spawnPlayer(room, p);
+  },
+
+  onInput: handleInput,
+
+  onTick(room, dtMs) {
+    const w = room.world;
+    if (!w) return;
+    const dt = dtMs / 1000;
+    w.time += dt;
+    stepMonsters(room, dt);
+    stepShots(room, dt);
+    stepPlayers(room);
+    const snap = snapshot(room);
+    w.fx = [];
+    room.io.to('players').to('screens').to('hosts').emit('world', snap);
+  },
+
+  publicState(room) {
+    return summary(room);
+  },
+
+  result(room) {
+    const w = room.world;
+    if (!w) return {};
+    return {
+      title: w.victory ? 'Vocês fugiram do navio pirata! 🚀' : 'Fim de jogo!',
+      trash: w.trashCollected, trashTotal: w.trashTotal,
+    };
+  },
+};

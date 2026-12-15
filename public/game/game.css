@@ -1,0 +1,100 @@
+/* Telas do jogo (jogador): lobby do astronauta, HUD, controles de toque e janelas. */
+
+.join { width: 100%; max-width: 640px; text-align: left; }
+.join-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 560px) { .join-grid { grid-template-columns: 1fr 150px; } }
+#preview { background: radial-gradient(circle at 50% 40%, #2a2363, #05061a); border-radius: 16px; width: 140px; height: 150px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.swatches button { width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; border: 3px solid transparent; box-shadow: none; }
+.swatches button[aria-pressed="true"] { border-color: var(--ink); outline: 3px solid var(--primary); }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pills button, .abilities button { background: var(--surface); color: var(--ink); border: 2px solid var(--line); box-shadow: none; }
+.pills button { min-height: 38px; padding: 4px 12px; font-size: .95rem; }
+.pills button[aria-pressed="true"], .abilities button[aria-pressed="true"] { border-color: var(--primary); background: #e9e7ff; color: #1f2340; }
+.abilities { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.abilities button { flex-direction: column; align-items: flex-start; text-align: left; padding: 10px 12px; gap: 0; }
+.abilities .ic { font-size: 1.6rem; }
+.abilities small { font-weight: 500; opacity: .75; }
+.how { text-align: left; font-size: .95rem; }
+.how p { margin: 0 0 .3em; }
+.me-tag { position: fixed; top: 8px; left: 8px; z-index: 30; }
+.end-trash { font-size: 1.4rem; font-weight: 800; }
+
+/* ---------- jogo ---------- */
+#vGame { position: fixed; inset: 0; background: #05061a; overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: none; }
+#cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+body.playing .me-tag { display: none; }
+
+.hud {
+  position: absolute; top: max(6px, env(safe-area-inset-top)); left: max(6px, env(safe-area-inset-left)); right: 56px;
+  display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; z-index: 5;
+}
+.hud-box {
+  background: rgba(5, 6, 26, .55); color: #fff; border-radius: 10px; padding: 2px 10px;
+  font-weight: 800; font-size: clamp(.8rem, 2.2vh, 1.05rem); line-height: 1.6; white-space: nowrap;
+}
+.hud-box.warn { background: rgba(234, 88, 12, .85); }
+.gbar { position: relative; width: clamp(110px, 22vw, 220px); overflow: hidden; padding: 2px 8px; }
+.gfill { position: absolute; inset: 0; right: auto; background: linear-gradient(90deg, #16a34a, #4ade80); transition: width .3s; opacity: .8; }
+.gbar span { position: relative; }
+
+.feed { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 4px; align-items: center; pointer-events: none; z-index: 6; width: min(90vw, 560px); }
+.feed div { background: rgba(5, 6, 26, .75); color: #fff; font-weight: 700; padding: 4px 12px; border-radius: 10px; text-align: center; animation: feed 3.5s forwards; font-size: clamp(.8rem, 2.4vh, 1.05rem); }
+@keyframes feed { 0% { opacity: 0; transform: translateY(-6px); } 8%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+.hurt-flash { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 80px 20px rgba(239, 68, 68, .8); opacity: 0; transition: opacity .3s; z-index: 4; }
+.hurt-flash.on { opacity: 1; transition: none; }
+
+.fullscreen { position: absolute; top: max(6px, env(safe-area-inset-top)); right: max(6px, env(safe-area-inset-right)); z-index: 7; opacity: .7; min-width: 40px; }
+
+.pc-ability {
+  position: absolute; bottom: 12px; left: 12px; z-index: 5; pointer-events: none;
+  background: rgba(5, 6, 26, .6); color: #fff; border-radius: 12px; padding: 4px 12px; font-weight: 800;
+}
+.pc-ability.cooling { opacity: .45; }
+
+/* Controles de toque: transparentes, nos cantos, para não tapar o jogo */
+.touch { display: none; }
+body.touch-mode .touch { display: block; }
+body.touch-mode .pc-ability { display: none; }
+.pad {
+  position: absolute; left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom));
+  width: clamp(130px, 30vh, 190px); height: clamp(64px, 17vh, 96px); display: flex; z-index: 6;
+  border-radius: 999px; background: rgba(255, 255, 255, .12); border: 2px solid rgba(255, 255, 255, .25);
+  touch-action: none;
+}
+.pad span { flex: 1; display: grid; place-items: center; color: rgba(255, 255, 255, .75); font-size: clamp(1.4rem, 5vh, 2rem); border-radius: 999px; }
+.pad[data-dir="left"] span:first-child, .pad[data-dir="right"] span:last-child { background: rgba(255, 255, 255, .25); }
+.btns { position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); width: clamp(150px, 36vh, 220px); height: clamp(110px, 30vh, 170px); z-index: 6; }
+.tb {
+  position: absolute; border-radius: 50%; padding: 0; min-height: 0; touch-action: none;
+  background: rgba(255, 255, 255, .14); border: 2px solid rgba(255, 255, 255, .3); color: #fff; box-shadow: none;
+  font-size: clamp(1.2rem, 4.5vh, 1.8rem); overflow: hidden;
+}
+.tb.on { background: rgba(255, 255, 255, .35); transform: scale(.94); }
+.tb.jump { right: 0; bottom: 0; width: 46%; aspect-ratio: 1; }
+.tb.shoot { right: 50%; bottom: 0; width: 34%; aspect-ratio: 1; }
+.tb.ability { right: 6%; bottom: 62%; width: 34%; aspect-ratio: 1; }
+.tb .cd { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(5, 6, 26, .65); pointer-events: none; }
+
+/* Janelas por cima do jogo */
+.ov { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; background: rgba(5, 6, 26, .72); color: #fff; z-index: 10; padding: 16px; }
+.ov.soft { background: rgba(5, 6, 26, .45); pointer-events: none; }
+.ov h1 { font-size: clamp(1.6rem, 7vh, 3rem); }
+.ov .big-number { color: #fde047; }
+.qcard {
+  background: var(--surface); color: var(--ink); border-radius: 20px; padding: clamp(10px, 3vh, 22px);
+  width: min(640px, 100%); max-height: 100%; overflow: auto; box-shadow: 0 8px 0 rgba(0, 0, 0, .3);
+}
+.qkind { font-size: clamp(1.6rem, 7vh, 2.6rem); line-height: 1; }
+.qcard h2 { font-size: clamp(1rem, 4.2vh, 1.5rem); margin: .3em 0 .6em; }
+.qopts { display: grid; gap: 8px; }
+.qopts button { min-height: clamp(40px, 10vh, 56px); font-size: clamp(.9rem, 3.6vh, 1.15rem); background: #e9e7ff; color: #1f2340; justify-content: flex-start; text-align: left; }
+.qopts button:disabled { opacity: .5; }
+.qopts button.right { background: #16a34a; color: #fff; opacity: 1; }
+.qopts button.wrong { background: #dc2626; color: #fff; opacity: 1; }
+.qfb { font-weight: 800; margin: .6em 0 0; min-height: 1.2em; }
+@media (prefers-color-scheme: dark) {
+  .pills button[aria-pressed="true"], .abilities button[aria-pressed="true"] { background: #2e3270; color: #fff; }
+  .qopts button { background: #33386a; color: #fff; }
+}

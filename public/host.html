@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Painel do Host</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    header.card { position: sticky; top: 8px; z-index: 10; }
+    .grid { display: grid; gap: 16px; grid-template-columns: 1fr; margin-top: 16px; }
+    @media (min-width: 900px) { .grid { grid-template-columns: 340px 1fr; } }
+    .clock { font-size: 2rem; font-weight: 800; }
+    .links { display: flex; flex-direction: column; gap: 14px; }
+    .link-item { display: grid; gap: 6px; }
+    .link-item code { font-size: .85rem; word-break: break-all; }
+    .qr { max-width: 240px; }
+    .rule { display: grid; gap: 4px; }
+    .rule.bool { grid-template-columns: auto 1fr; align-items: center; gap: 10px; }
+    .plist li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+    .plist li .name { flex: 1; font-weight: 700; }
+    .plist { list-style: none; padding: 0; margin: 0; }
+    pre { background: rgba(0,0,0,.05); padding: 10px; border-radius: 10px; overflow: auto; max-height: 240px; font-size: .8rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="card stack">
+      <div class="row" style="justify-content:space-between">
+        <div class="row">
+          <h2 style="margin:0">👑 <span id="gameName">Jogo</span></h2>
+          <span class="badge" id="status">…</span>
+        </div>
+        <div class="clock" id="clock">0:00</div>
+      </div>
+      <div class="row">
+        <button class="good" id="bStart">▶️ Começar</button>
+        <button class="warn" id="bPause">⏸️ Pausar</button>
+        <button class="good" id="bResume">▶️ Continuar</button>
+        <button class="bad" id="bEnd">⏹️ Encerrar</button>
+        <button class="secondary" id="bLobby">↩️ Voltar ao lobby</button>
+        <button class="secondary" id="bLock">🔓 Sala aberta</button>
+        <a class="btn secondary" href="/tela" target="_blank">📺 Abrir telão</a>
+      </div>
+    </header>
+
+    <div class="grid">
+      <aside class="stack">
+        <section class="card">
+          <h3>📱 Como entrar</h3>
+          <div class="links" id="links"><p class="muted">Carregando…</p></div>
+        </section>
+      </aside>
+
+      <main class="stack">
+        <section class="card">
+          <h3>Jogadores (<span id="pCount">0</span>)</h3>
+          <ul class="plist" id="players"></ul>
+          <p class="muted" id="noPlayers">Ninguém entrou ainda. Mostre o QR code!</p>
+        </section>
+
+        <section class="card">
+          <h3>⚙️ Regras</h3>
+          <form class="stack" id="rules"></form>
+          <p class="muted" id="rulesLocked" hidden>As regras só podem ser mudadas antes ou depois da partida.</p>
+        </section>
+
+        <section class="card">
+          <h3>🔍 Estado do jogo (para depurar)</h3>
+          <pre id="debug"></pre>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/common.js"></script>
+  <script src="/host.js"></script>
+</body>
+</html>

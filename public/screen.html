@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telão · Fuga da Lua</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { font-size: clamp(16px, 1.6vw, 28px); }
+    .lobby { display: grid; gap: 32px; align-items: center; grid-template-columns: 1fr; width: 100%; max-width: 1400px; }
+    @media (min-width: 800px) { .lobby { grid-template-columns: minmax(260px, 38%) 1fr; } }
+    .lobby .qr { max-width: 420px; margin: 0 auto; }
+    .url { font-size: 1.4em; font-weight: 800; word-break: break-all; }
+    .players { justify-content: center; }
+    .chip { font-size: 1.1em; }
+    .ranking { width: min(800px, 100%); font-size: 1.3em; }
+    .fs { position: fixed; bottom: 12px; right: 12px; opacity: .6; z-index: 20; }
+    #vPlaying { position: fixed; inset: 0; background: #05061a; }
+    #cv { width: 100%; height: 100%; display: block; }
+    .hud { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+    .hud span { background: rgba(5, 6, 26, .65); color: #fff; padding: 4px 16px; border-radius: 12px; font-weight: 800; }
+    .hud .warn { background: rgba(234, 88, 12, .9); }
+    .feed { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; }
+    .feed div { background: rgba(5, 6, 26, .75); color: #fff; font-weight: 700; padding: 6px 16px; border-radius: 12px; animation: feed 4s forwards; }
+    @keyframes feed { 0% { opacity: 0; } 8%, 80% { opacity: 1; } 100% { opacity: 0; } }
+    .end-trash { font-size: 1.5em; font-weight: 800; }
+  </style>
+</head>
+<body>
+  <section class="center" id="vLobby" hidden>
+    <div class="lobby">
+      <div class="stack">
+        <div class="qr" id="qr"></div>
+        <div class="url" id="url"></div>
+      </div>
+      <div class="stack">
+        <h1 style="font-size:2.6em">🌕 Fuga da Lua</h1>
+        <p style="font-size:1.3em">Aponte a câmera do celular para o QR code e monte seu astronauta! 📸</p>
+        <ul class="players" id="players"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="center" id="vCountdown" hidden>
+    <div><p>Prepare-se!</p><div class="big-number" id="countNum">3</div></div>
+  </section>
+
+  <section id="vPlaying" hidden>
+    <canvas id="cv"></canvas>
+    <div class="hud">
+      <span id="hGroup">👥 0/0</span>
+      <span id="hTrash">♻️ 0/0</span>
+      <span id="hFlag">🚩 0/0</span>
+      <span id="hExit" class="warn" hidden></span>
+    </div>
+    <div class="feed" id="feed"></div>
+  </section>
+
+  <section class="center" id="vEnded" hidden>
+    <div class="stack" style="width:100%;align-items:center">
+      <h1 style="font-size:3em" id="endTitle">🏆 Fim de jogo!</h1>
+      <p class="end-trash" id="endTrash"></p>
+      <ol class="ranking" id="final"></ol>
+    </div>
+  </section>
+
+  <div class="overlay" id="vPaused" hidden><h1>⏸️ Pausa</h1></div>
+  <button class="secondary small fs" id="fs"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg> Tela cheia</button>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/common.js"></script>
+  <script src="/shared/physics.js"></script>
+  <script src="/game/render.js"></script>
+  <script src="/screen.js"></script>
+</body>
+</html>
